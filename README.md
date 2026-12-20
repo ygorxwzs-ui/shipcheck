@@ -1,0 +1,135 @@
+<div align="center">
+
+<img src="assets/banner.png" alt="ShipCheck — Ship it only if it is safe to ship. By Ygor Barbosa" width="100%">
+
+[![GitHub stars](https://img.shields.io/github/stars/ygorxwzs-ui/shipcheck?style=flat&color=f59e0b)](https://github.com/ygorxwzs-ui/shipcheck/stargazers)
+[![GitHub forks](https://img.shields.io/github/forks/ygorxwzs-ui/shipcheck?style=flat&color=6366f1)](https://github.com/ygorxwzs-ui/shipcheck/forks)
+[![Last commit](https://img.shields.io/github/last-commit/ygorxwzs-ui/shipcheck?style=flat&color=10b981)](https://github.com/ygorxwzs-ui/shipcheck/commits/main/)
+[![Open issues](https://img.shields.io/github/issues/ygorxwzs-ui/shipcheck?style=flat&color=0ea5e9)](https://github.com/ygorxwzs-ui/shipcheck/issues)
+[![tests](https://github.com/ygorxwzs-ui/shipcheck/actions/workflows/test.yml/badge.svg)](https://github.com/ygorxwzs-ui/shipcheck/actions/workflows/test.yml)
+![License MIT](https://img.shields.io/badge/license-MIT-a21336?style=flat)
+![Agent Skills](https://img.shields.io/badge/Agent%20Skills-open%20standard-111111?style=flat)
+
+**Works with:** Claude Code · Codex · OpenCode · Hermes Agent · Cursor · GitHub Copilot · Cline · Windsurf · Gemini CLI · Amp · Goose — one `SKILL.md` folder, every harness. [Install in your agent ↓](#quick-start)
+
+</div>
+
+---
+
+## What it does
+
+Your vibe-coded app looks done. ShipCheck answers **ship or no-ship** — with evidence.
+
+It audits the trust boundaries AI generators skip: whose data the database actually exposes,
+which key shipped to the browser, whether the payment webhook is real, whether user A's
+record opens for user B, and whether a fresh clone even runs. Read-only by default, test
+accounts only, no real user data touched.
+
+| Gate | What gets proven |
+| --- | --- |
+| Database closed | RLS/rules hold when called as `anon` with the public frontend key |
+| No secret in the client | No `service_role`/`sk_live`/private key in browser code, bundle, or git history |
+| Two-account test | User B cannot read or edit user A's record (IDOR/BOLA) |
+| No privilege/payment forgery | `role`/`plan` tampering and unsigned webhooks change nothing |
+| Abuse bounded | Login and every paid endpoint have rate limits and caps |
+| Fresh clone runs | Install from lockfile, build, and boot with only documented env vars |
+
+**Not a pentest. Not a compliance audit. A pre-launch triage you can rerun in minutes.**
+
+## Quick start
+
+### 1. Install the skill
+
+With the [Skills CLI](https://github.com/vercel-labs/skills) (Node.js 22.20+):
+
+```sh
+npx skills add ygorxwzs-ui/shipcheck
+```
+
+Manual install — copy/symlink this folder into your agent's skills directory:
+
+| Agent / harness | Global install | Project install |
+| --- | --- | --- |
+| [Claude Code](https://docs.anthropic.com/en/docs/claude-code/skills) | `~/.claude/skills/shipcheck/` | `.claude/skills/shipcheck/` |
+| [Codex](https://developers.openai.com/codex/skills) | `~/.agents/skills/shipcheck/` | `.agents/skills/shipcheck/` |
+| [OpenCode](https://opencode.ai/docs/skills/) | `~/.config/opencode/skills/shipcheck/` | `.opencode/skills/shipcheck/` |
+| [Hermes Agent](https://hermesagent.com/docs/user-guide/features/skills) | `~/.hermes/skills/shipcheck/` (or `~/.agents/skills` via `external_dirs`) | `.hermes/skills/shipcheck/` · `.agents/skills/shipcheck/` |
+| [Cursor](https://docs.cursor.com/context/skills) | `~/.cursor/skills/shipcheck/` or `~/.agents/skills/shipcheck/` | `.cursor/skills/shipcheck/` · `.agents/skills/shipcheck/` |
+| [GitHub Copilot](https://code.visualstudio.com/docs/agent-customization/agent-skills) | `~/.copilot/skills/shipcheck/` or `~/.agents/skills/shipcheck/` | `.github/skills/shipcheck/` |
+| [Cline](https://docs.cline.bot/customization/skills) | `~/.cline/skills/shipcheck/` | `.cline/skills/shipcheck/` |
+| [Windsurf](https://docs.windsurf.com/windsurf/cascade/skills) | `~/.codeium/windsurf/skills/shipcheck/` | `.windsurf/skills/shipcheck/` |
+| [Gemini CLI](https://geminicli.com/docs/cli/skills/) | `~/.gemini/skills/shipcheck/` or `~/.agents/skills/shipcheck/` | `.gemini/skills/shipcheck/` · `.agents/skills/shipcheck/` |
+| **Amp, Goose, Pi, Zed & 40+ via Skills CLI** | `~/.agents/skills/shipcheck/` | `.agents/skills/shipcheck/` |
+
+### 2. (Optional) Run the static scanner first
+
+Stdlib-only, no network:
+
+```sh
+python scripts/scan.py path/to/your-app
+python scripts/scan.py path/to/your-app --json   # for automation
+```
+
+```console
+$ python scripts/scan.py ./my-app
+./my-app/.env:0 [crit] (segredo/env-committed) Arquivo .env no repo: …
+./my-app/src/supabaseClient.ts:3 [crit] (segredo/public-secret-env) Variável pública com nome de segredo …
+./my-app/src/api.ts:12 [warn] (http/hardcoded-localhost) URL localhost hardcoded …
+
+3 sinal(is). Confirme cada um com o teste correspondente em references/checklist.md.
+```
+
+Flags are prompts to verify, never verdicts.
+
+### 3. Give it a target
+
+```text
+Use shipcheck on this repo. It is mine. Read-only audit, test accounts A/B are in the notes.
+Give me ship or no-ship with evidence per blocker.
+```
+
+```text
+Use o shipcheck nesse meu app antes de eu lançar. Só leitura, não mexa em nada,
+e me diz ship ou no-ship com a prova de cada problema.
+```
+
+## How it works
+
+```text
+Scope -> Static scan -> Fresh-clone run -> DB exposure -> Two-account authz
+      -> Privilege/payment forgery -> Secrets -> Abuse/cost -> Verdict
+```
+
+Full check recipes (how to test, what failure looks like, smallest fix):
+[references/checklist.md](references/checklist.md) ·
+Report format: [references/report-template.md](references/report-template.md)
+
+## Documentation
+
+| File | Purpose |
+| --- | --- |
+| [SKILL.md](SKILL.md) | Triggers, safety rules, workflow, verdict rules. |
+| [references/checklist.md](references/checklist.md) | The 15 launch-blocker checks with test recipes and fixes. |
+| [references/report-template.md](references/report-template.md) | Ship/no-ship report format + shareable summary. |
+| [scripts/scan.py](scripts/scan.py) | Stdlib-only static scanner (secrets, env, injection sinks, webhooks…). |
+| [tests/test_scan.py](tests/test_scan.py) | Scanner unit tests (`python -m unittest discover tests`). |
+
+## Roadmap
+
+Proposals, not shipped features:
+
+- [ ] Hosted fresh-clone runner (isolated sandbox per audit)
+- [ ] Supabase/Firebase rule probes as a first-class check
+- [ ] Fix-PR generation per blocker (smallest-diff patches)
+- [ ] Before/after public case studies with real (sanitized) audits
+
+## Contributing
+
+Issues and PRs welcome — a small, tested, well-explained change beats a big one.
+Run `python -m unittest discover tests` before opening a PR. No CLA, MIT license:
+use it, fork it, improve it.
+
+---
+
+**Found it useful?** [Give ShipCheck a star](https://github.com/ygorxwzs-ui/shipcheck/stargazers) — it helps the next vibe coder find it before their launch leaks.
+Ship safe. 🚢

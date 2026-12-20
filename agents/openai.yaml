@@ -1,0 +1,4 @@
+interface:
+  display_name: "ShipCheck"
+  short_description: "Audita apps vibe-coded antes do lançamento e responde ship/no-ship com evidência."
+  default_prompt: "Use $shipcheck para auditar este meu app antes do lançamento, somente leitura, e me diga ship ou no-ship com a prova de cada bloqueador."

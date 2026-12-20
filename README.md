@@ -112,7 +112,10 @@ Report format: [references/report-template.md](references/report-template.md)
 | [references/checklist.md](references/checklist.md) | The 15 launch-blocker checks with test recipes and fixes. |
 | [references/report-template.md](references/report-template.md) | Ship/no-ship report format + shareable summary. |
 | [scripts/scan.py](scripts/scan.py) | Stdlib-only static scanner (secrets, env, injection sinks, webhooks…). |
-| [tests/test_scan.py](tests/test_scan.py) | Scanner unit tests (`python -m unittest discover tests`). |
+| [scripts/report.py](scripts/report.py) | Turns scanner JSON into a ship/no-ship report draft. |
+| [references/runtime-probes.md](references/runtime-probes.md) | Safe runtime probe recipes (anon DB read, two-account IDOR, forged webhook). |
+| [examples/vulnerable-app](examples/vulnerable-app/README.md) | Deliberately vulnerable sample app + expected findings. |
+| [tests/test_scan.py](tests/test_scan.py) | Scanner + report unit tests (`python -m unittest discover tests`). |
 
 ## Roadmap
 
@@ -122,6 +125,10 @@ Proposals, not shipped features:
 - [ ] Supabase/Firebase rule probes as a first-class check
 - [ ] Fix-PR generation per blocker (smallest-diff patches)
 - [ ] Before/after public case studies with real (sanitized) audits
+
+## Version
+
+**1.2.0 — 2026-12-20:** scanner v2 (TLS-off, hardcoded password, source maps, CORS wildcards, env×`.env.example` diff, fixture-aware skipping), report generator (`scripts/report.py`), safe runtime-probe recipes, and a deliberately vulnerable example app with expected findings.
 
 ## Contributing
 

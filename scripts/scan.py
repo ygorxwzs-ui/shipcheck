@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Scanner estático de launch-blockers em apps gerados por IA/vibe coding (stdlib apenas).
 
-Aponta sinais (não vereditos) mapeados às categorias do checklist:
-segredos, banco exposto, authz/injeção, webhook, abuso/custo, deploy/env, deps.
-Rode antes da revisão de runtime:
+Aponta sinais (não vereditos) mapeados às categorias do checklist do ShipCheck.
+Rode antes das checagens de runtime:
 
-    python scripts/scan.py <repo-ou-pasta> [...]   # --json para automação; --strict sai 1 se achar algo
+    python scripts/scan.py discovery <repo-ou-pasta> [...]   # --json p/ automação
+    python scripts/scan.py --strict <alvo>                  # exit 1 se houver achado
+
+Pastas de teste/fixtures do próprio repo-alvo (tests/, examples/) são puladas por
+padrão para não gerar falso-positivo com segredos de exemplo; use --include-fixtures
+para incluí-las (útil ao auditar o app de exemplo deste repo).
 """
 import argparse
 import json
@@ -13,9 +17,9 @@ import re
 import sys
 from pathlib import Path
 
-SKIP_DIRS = {"node_modules", ".git", "dist", "build", "target", ".venv", "venv", "__pycache__", ".next"}
+SKIP_DIRS = {"node_modules", ".git", "dist", "build", "target", "__pycache__", ".next"}
 CODE_EXTS = {".ts", ".tsx", ".js", ".jsx", ".py", ".java", ".php", ".rb", ".go", ".cs", ".vue", ".svelte", ".html"}
-CLIENT_HINT = ("client", "public", "browser", "frontend", "front-end", "components", "pages", "app")
+CLIENT_HINT = ("client", "public", "browser", "frontend", "front-end", "components", "pages")
 
 # (categoria, regra, severidade, regex, mensagem)
 RULES = [
@@ -31,6 +35,8 @@ RULES = [
      "Menção a service_role: se estiver em código de browser, é bypass do RLS — verifique o arquivo."),
     ("segredo", "jwt-in-code", "warn", re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\."),
      "JWT hardcoded: se for chave real, rotacione; se for anon key pública, confirme que o RLS fecha o banco."),
+    ("segredo", "hardcoded-password", "crit", re.compile(r"(?i)(password|senha)\s*[:=]\s*['\"][^'\"]{8,}['\"]"),
+     "Senha literal no código: mova p/ env/secret manager e rotacione se já foi commitada."),
     ("http", "hardcoded-localhost", "warn", re.compile(r"https?://(localhost|127\.0\.0\.1)(:\d+)?"),
      "URL localhost hardcoded: quebra em produção — use variável de ambiente."),
     ("injeção", "sql-concat", "warn", re.compile(r"(SELECT|INSERT|UPDATE|DELETE)\b[^;\"']*(\+|`)|\.query\(\s*`[^`]*\$\{"),
@@ -39,44 +45,49 @@ RULES = [
      "HTML cru a partir de dado: encoding de saída ou sanitização obrigatórios."),
     ("injeção", "shell-exec-input", "warn", re.compile(r"\bexec\s*\(\s*`|\bexec\s*\([^,)]*\+|child_process.*exec[^(]*\([^)]*\$\{"),
      "Comando de shell com interpolação: use spawn com args separados, nunca string com input."),
-    ("webhook", "webhook-no-signature", "warn", re.compile(r"webhook", re.I),
-     "Arquivo de webhook: confira se verifica assinatura sobre o body bruto e é idempotente (ver checklist #5)."),
-    ("cors", "wildcard-cors", "warn", re.compile(r"Access-Control-Allow-Origin['\"]?\s*[:=]\s*['\"]?\*"),
+    ("cors", "wildcard-cors", "warn", re.compile(r"Access-Control-Allow-Origin['\"]?\s*[:=]\s*['\"]?\*|origin\s*:\s*['\"]\*['\"]|(?<![\w.])cors\(\s*\)"),
      "CORS wildcard: nunca com credenciais; use allowlist de origens."),
     ("debug", "debug-route", "warn", re.compile(r"['\"`]/debug|['\"`]debug['\"`]\s*:\s*true|DEBUG\s*=\s*true"),
      "Superfície de debug presente: garanta que está desligada em produção."),
+    ("debug", "tls-verification-off", "crit", re.compile(r"verify\s*=\s*False|rejectUnauthorized\s*:\s*false|CERT_NONE"),
+     "Verificação TLS desligada: reativa a validação ou o canal vira MITM."),
+    ("deps", "sourcemap-shipped", "info", re.compile(r"sourceMappingURL="),
+     "Source map referenciado no artefato público: mapa expõe o código-fonte original."),
 ]
 
 ENV_REF = re.compile(r"(?:process\.env\.|import\.meta\.env\.|os\.environ(?:\.get)?\(|getenv\()\s*\[?\s*['\"]?([A-Z][A-Z0-9_]{2,})")
 PUBLIC_SECRET_NAME = re.compile(r"(NEXT_PUBLIC_|VITE_|PUBLIC_)[A-Z0-9_]*(SECRET|PRIVATE|SERVICE_ROLE|PASSWORD)", re.I)
 
 
-def iter_files(root: Path):
+def iter_files(root: Path, include_fixtures: bool):
     if root.is_file():
         yield root
         return
     for p in sorted(root.rglob("*")):
-        if any(part in SKIP_DIRS or part.startswith(".venv") for part in p.parts):
+        rel_parts = p.relative_to(root).parts
+        if any(part in SKIP_DIRS or part.startswith(".venv") for part in rel_parts):
+            continue
+        if not include_fixtures and rel_parts and rel_parts[0] in ("tests", "examples", "test", "__tests__"):
             continue
         if p.is_file():
             yield p
 
 
-def scan(root: Path):
-    findings, env_refs, has_lockfile, has_env_example = [], {}, False, False
-    files = list(iter_files(root))
+def scan(root: Path, include_fixtures: bool = False):
+    findings, env_refs = [], {}
+    files = list(iter_files(root, include_fixtures))
     names = {f.name for f in files}
     has_lockfile = bool(names & {"package-lock.json", "yarn.lock", "pnpm-lock.yaml",
                                   "poetry.lock", "uv.lock", "Gemfile.lock", "Cargo.lock"})
-    has_env_example = any(n.startswith(".env.") and "example" in n or n == ".env.example" for n in names)
+    env_example_name = next((n for n in names if n.startswith(".env") and "example" in n), None)
 
     for f in files:
         rel = str(f)
         low = rel.lower().replace("\\", "/")
-        if f.name.startswith(".env") and "example" not in f.name:
+        if f.name.startswith(".env") and "example" not in f.name and env_example_name != f.name:
             findings.append({"file": rel, "line": 0, "category": "segredo", "rule": "env-committed",
                              "severity": "crit",
-                             "message": "Arquivo .env no repo: tire do git, rode o que estiver nele e garanta .env no .gitignore."})
+                             "message": "Arquivo .env no repo: tire do git, rotacione o que estiver nele e garanta .env no .gitignore."})
         if f.suffix.lower() not in CODE_EXTS:
             continue
         try:
@@ -86,11 +97,9 @@ def scan(root: Path):
         is_client = any(h in low for h in CLIENT_HINT)
         for i, line in enumerate(text.splitlines(), 1):
             for cat, rule, sev, rx, msg in RULES:
-                if rule == "webhook-no-signature":
-                    continue  # tratada por arquivo, abaixo
                 if rx.search(line):
                     s = sev
-                    if rule in ("service-role-client",) and not is_client:
+                    if rule == "service-role-client" and not is_client:
                         s = "info"
                     findings.append({"file": rel, "line": i, "category": cat, "rule": rule,
                                      "severity": s, "message": msg})
@@ -101,34 +110,47 @@ def scan(root: Path):
                                  "severity": "crit",
                                  "message": "Variável pública (NEXT_PUBLIC_/VITE_) com nome de segredo: vai pro bundle do browser. Renomeie, mova p/ servidor e rotacione."})
 
-        # webhook sem verificação de assinatura (por arquivo)
         if "webhook" in low or "webhook" in text.lower():
             if not re.search(r"constructEvent|verify|signature|hmac|timingSafeEqual", text, re.I):
                 findings.append({"file": rel, "line": 0, "category": "webhook", "rule": "webhook-no-signature",
                                  "severity": "warn",
                                  "message": "Handler de webhook sem verificação de assinatura visível no arquivo — forjar um POST não pode liberar acesso (checklist #5)."})
 
-    if env_refs and not has_env_example:
-        findings.append({"file": str(root), "line": 0, "category": "deploy", "rule": "env-example-missing",
-                         "severity": "warn",
-                         "message": f"O código lê {len(env_refs)} env vars e não há .env.example: {', '.join(sorted(env_refs)[:8])}…"})
+    # envs referenciadas × .env.example
+    if env_refs:
+        if env_example_name:
+            example_text = (next(f for f in files if f.name == env_example_name)
+                            .read_text(encoding="utf-8", errors="replace"))
+            declared = set(re.findall(r"(?m)^\s*([A-Z][A-Z0-9_]+)\s*=", example_text))
+            missing = sorted(set(env_refs) - declared)
+            if missing:
+                findings.append({"file": str(root), "line": 0, "category": "deploy", "rule": "env-undocumented",
+                                 "severity": "warn",
+                                 "message": f"Envs usadas no código e fora do .env.example: {', '.join(missing)} — fresh-clone vai quebrar."})
+        else:
+            findings.append({"file": str(root), "line": 0, "category": "deploy", "rule": "env-example-missing",
+                             "severity": "warn",
+                             "message": f"O código lê {len(env_refs)} env vars e não há .env.example: {', '.join(sorted(env_refs)[:8])}…"})
     if (names & {"package.json", "pyproject.toml", "requirements.txt", "pom.xml", "Gemfile", "go.mod"}) and not has_lockfile:
         findings.append({"file": str(root), "line": 0, "category": "deps", "rule": "lockfile-missing",
                          "severity": "warn",
                          "message": "Manifesto de dependências sem lockfile: build não reproduzível (fresh-clone pode divergir)."})
+    findings.sort(key=lambda x: (x["file"], x["line"], x["rule"]))
     return findings
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="ShipCheck: sinais de launch-blockers (não-vereditos).")
     ap.add_argument("targets", nargs="+")
-    ap.add_argument("--json", action="store_true")
-    ap.add_argument("--strict", action="store_true", help="Exit 1 se houver achado crit/warn")
+    ap.add_argument("--json", action="store_true", help="Sai em JSON")
+    ap.add_argument("--strict", action="store_true", help="Exit 1 se houver achado")
+    ap.add_argument("--include-fixtures", action="store_true",
+                    help="Inclui tests/ e examples/ do alvo (ex.: auditar examples/vulnerable-app)")
     a = ap.parse_args(argv)
 
     findings = []
     for t in a.targets:
-        findings += scan(Path(t))
+        findings += scan(Path(t), include_fixtures=a.include_fixtures)
 
     if a.json:
         print(json.dumps(findings, ensure_ascii=False, indent=2))

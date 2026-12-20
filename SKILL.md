@@ -42,7 +42,7 @@ A flag is a prompt to verify, not a verdict.
 8. **Abuse and cost.** Login, signup, password reset, contact forms, and any endpoint calling a paid API (LLM, email, SMS) have per-client/per-user rate limits and hard caps. Ask: “what happens if someone calls this 10,000 times?” — the answer must be bounded.
 9. **Injection, uploads, storage.** User input never reaches SQL/shell/templates/paths unsanitized (parameterized queries, output encoding, allowlisted paths). Uploads are type/size-checked and stored private by default; public buckets never expose other users' files.
 10. **Dependencies and debug surface.** Lockfile present; known-vulnerable deps checked with the ecosystem audit (`npm audit`, `pip-audit`, `mvn dependency-check`…); no `/debug`, stack traces, or source maps shipped to production clients; CORS is an allowlist, not `*` with credentials.
-11. **Verdict.** Apply the report template ([references/report-template.md](references/report-template.md)): blockers first (steps 4–8 failures), then majors, then polish. **NO-SHIP** if any blocker is verified. Never trade a passing happy-path demo for a failed boundary.
+11. **Verdict.** Apply the report template ([references/report-template.md](references/report-template.md)): blockers first (steps 4–8 failures), then majors, then polish. **NO-SHIP** if any blocker is verified. Never trade a passing happy-path demo for a failed boundary. Generate the static-findings table with `scripts/report.py` from the scanner JSON, then complete it with runtime evidence — safe probe recipes are in [references/runtime-probes.md](references/runtime-probes.md).
 
 Detailed checks with test recipes and fix directions: [references/checklist.md](references/checklist.md).
 
@@ -65,5 +65,7 @@ Em português: “Use o shipcheck nesse meu app antes de eu lançar. Só leitura
 
 - [Checklist: every launch blocker, how to test it, how to fix it](references/checklist.md)
 - [Report template and share card](references/report-template.md)
-- [Static scanner](scripts/scan.py)
+- [Runtime probes (safe recipes for DB/authz/webhook tests)](references/runtime-probes.md)
+- [Static scanner](scripts/scan.py) and [report generator](scripts/report.py)
+- [Deliberately vulnerable example app](examples/vulnerable-app/README.md)
 - [Installation, usage, and maintenance](README.md)

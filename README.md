@@ -140,3 +140,7 @@ use it, fork it, improve it.
 
 **Found it useful?** [Give ShipCheck a star](https://github.com/ygorxwzs-ui/shipcheck/stargazers) — it helps the next vibe coder find it before their launch leaks.
 Ship safe. 🚢
+
+## Support
+
+If this saved your launch, you can [buy me a coffee](https://buymeacoffee.com/ygorxwzs0) or [support via GitHub Sponsors](https://github.com/sponsors/ygorxwzs-ui) — voluntary, never required. More of my open-source work and [contribution activity](https://github.com/ygorxwzs-ui?tab=overview#js-contribution-activity-description) are on my profile.

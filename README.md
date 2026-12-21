@@ -137,6 +137,8 @@ Report format: [references/report-template.md](references/report-template.md)
 | [references/runtime-probes.md](references/runtime-probes.md) | Safe runtime probe recipes (anon DB read, two-account IDOR, forged webhook). |
 | [examples/vulnerable-app](examples/vulnerable-app/README.md) | Deliberately vulnerable sample app + expected findings. |
 | [tests/test_scan.py](tests/test_scan.py) | Scanner + report unit tests (`python -m unittest discover tests`). |
+| [SECURITY.md](SECURITY.md) | Trust model: what the scripts do, network behaviour, how to report a flaw. |
+| [docs/security-scan.md](docs/security-scan.md) | SkillSpector triage — why a security scanner flags this repo, group by group. |
 
 ## Roadmap
 

@@ -151,6 +151,8 @@ Proposals, not shipped features:
 
 ## Version
 
+**1.5.0 — 2026-12-21:** missing-principle batch — SSRF egress, CSRF on cookie auth, weak password hashing, anti-slopsquatting (deps must be in the lockfile), fail-closed route inventory, git-history secret scan (`scan.py --git-history`), and independent second verification before a blocker carries the verdict.
+
 **1.4.0 — 2026-12-20:** improvements from reference repos (benavlabs/vibe-check, Cloudflare security-audit-skill, vibe-shield): black-box live checks (`scripts/live_check.py` — headers/cookies/CORS/exposed paths), SARIF output (`scan.py --sarif`), coverage ledger in reports, prompt-injection guard, mini threat-model step, prevention template (`templates/AGENTS.md`), skill eval scenarios and a sources page.
 
 **1.3.0 — 2026-12-20:** executable runtime probes (`scripts/probes.py`, ownership-gated), scanner v3 rules (eval/pickle/yaml sinks, framework debug, CORS origin reflection, TLS-off), per-line `shipcheck:allow` suppression, and webhook detection scoped to route handlers (fewer false positives).

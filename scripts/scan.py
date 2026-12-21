@@ -53,6 +53,12 @@ RULES = [
      "Execução de código/desserialização insegura sobre dado: eval/Function/pickle/yaml.load sem SafeLoader."),
     ("debug", "framework-debug", "warn", re.compile(r"debug\s*=\s*True|DEBUG\s*=\s*true|devtools\s*:\s*true", re.I),
      "Modo debug de framework ligado (reloader/stack interativa): desligue em produção."),
+    ("ssrf", "ssrf-sink", "warn", re.compile(r"(requests|httpx|axios)\.get\(\s*f['\"]|fetch\(\s*`[^`]*\$\{|axios\.get\(\s*`[^`]*\$\{"),
+     "Servidor buscando URL montada de input: exija allowlist + bloqueio de IP privado/metadata (checklist #16)."),
+    ("auth", "weak-password-hash", "crit", re.compile(r"hashlib\.(md5|sha1)\s*\(|createHash\(\s*['\"](md5|sha1)['\"]|MessageDigest\.getInstance\(\s*['\"](MD5|SHA-1)['\"]"),
+     "Hash fraco (MD5/SHA1) possivelmente sobre senha: use bcrypt/argon2/scrypt com salt."),
+    ("auth", "password-plain-compare", "warn", re.compile(r"(?i)password\s*(==|===|\.equals\()\s*['\"]"),
+     "Comparação de senha com literal/comparação direta: hash com salt + compare constante."),
     ("debug", "debug-route", "warn", re.compile(r"['\"`]/debug|['\"`]debug['\"`]\s*:\s*true|DEBUG\s*=\s*true"),
      "Superfície de debug presente: garanta que está desligada em produção."),
     ("debug", "tls-verification-off", "crit", re.compile(r"verify\s*=\s*False|rejectUnauthorized\s*:\s*false|CERT_NONE"),  # shipcheck:allow (regex/literal de detecção)
@@ -118,6 +124,13 @@ def scan(root: Path, include_fixtures: bool = False):
                                  "severity": "crit",
                                  "message": "Variável pública (NEXT_PUBLIC_/VITE_) com nome de segredo: vai pro bundle do browser. Renomeie, mova p/ servidor e rotacione."})  # shipcheck:allow (regex/literal de detecção)
 
+        # CSRF: mutação com cookie no arquivo e nenhuma menção a token/origin check
+        if re.search(r"\.(post|put|patch|delete)\s*\(", text, re.I) and "cookie" in text.lower() \
+                and not re.search(r"csrf|xsrf|same-site|sameSite|sec-fetch-site", text, re.I):
+            findings.append({"file": rel, "line": 0, "category": "auth", "rule": "csrf-missing-token",
+                             "severity": "warn",
+                             "message": "Mutação com auth por cookie e sem token CSRF visível no arquivo: confirme proteção (token/Origin) ou adicione (checklist #17)."})
+
         # handler de webhook = arquivo de webhook OU rota cujo corpo fala de webhook; menção solta em texto não conta
         path_hit = "webhook" in low
         route_hit = bool(re.search(r"(app|router)\.(post|route)|def\s+post|export\s+async\s+function\s+POST|@app\.route", text, re.I)) and "webhook" in text.lower()
@@ -146,7 +159,60 @@ def scan(root: Path, include_fixtures: bool = False):
         findings.append({"file": str(root), "line": 0, "category": "deps", "rule": "lockfile-missing",
                          "severity": "warn",
                          "message": "Manifesto de dependências sem lockfile: build não reproduzível (fresh-clone pode divergir)."})
+
+    # anti-slopsquatting: dependência declarada que NÃO está no lockfile (nome alucinado commonly)
+    if has_lockfile:
+        lock_text = ""
+        for f in files:
+            if f.name in ("package-lock.json", "yarn.lock", "pnpm-lock.yaml"):
+                try:
+                    lock_text += f.read_text(encoding="utf-8", errors="replace")[:500_000]
+                except OSError:
+                    pass
+        for f in files:
+            if f.name == "package.json" and f.parent == root:
+                try:
+                    manifest = json.loads(f.read_text(encoding="utf-8", errors="replace"))
+                except (OSError, ValueError):
+                    continue
+                declared = set(manifest.get("dependencies", {})) | set(manifest.get("devDependencies", {}))
+                for dep in sorted(declared):
+                    if dep not in lock_text:
+                        findings.append({"file": str(f), "line": 0, "category": "deps", "rule": "dep-not-in-lockfile",
+                                         "severity": "warn",
+                                         "message": f"Dependência '{dep}' declarada mas ausente do lockfile: verifique se o pacote existe (risco de slopsquatting) e rode o install que atualiza o lock."})
+                scripts = manifest.get("scripts", {})
+                risky = [k for k in ("preinstall", "postinstall") if k in scripts]
+                if risky:
+                    findings.append({"file": str(f), "line": 0, "category": "deps", "rule": "install-scripts",
+                                     "severity": "info",
+                                     "message": f"Scripts de install ({', '.join(risky)}): revise o que executam antes de confiar no pacote."})
     findings.sort(key=lambda x: (x["file"], x["line"], x["rule"]))
+    return findings
+
+
+def scan_git_history(root: Path):
+    """Segredos nos diffs do histórico (apagar o arquivo não apaga o vazamento)."""
+    import subprocess
+    try:
+        out = subprocess.run(
+            ["git", "log", "--all", "-U0", "--no-color", "-p", "--max-count=300"],
+            cwd=root, capture_output=True, text=True, timeout=60, errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if out.returncode != 0:
+        return []
+    findings, seen = [], set()
+    secret_rules = [(r, rx) for (_c, r, sev, rx, _m) in RULES if sev == "crit"]
+    for line in out.stdout.splitlines():
+        if not line.startswith("+") or line.startswith("+++"):
+            continue
+        for rule, rx in secret_rules:
+            if rx.search(line) and rule not in seen:
+                seen.add(rule)
+                findings.append({"file": "git-history", "line": 0, "category": "segredo", "rule": rule,
+                                 "severity": "crit",
+                                 "message": f"Padrão '{rule}' apareceu num diff do histórico git: rotacione o segredo — apagar o arquivo não revoga o vazamento."})
     return findings
 
 
@@ -178,11 +244,15 @@ def main(argv=None):
     ap.add_argument("--strict", action="store_true", help="Exit 1 se houver achado")
     ap.add_argument("--include-fixtures", action="store_true",
                     help="Inclui tests/ e examples/ do alvo (ex.: auditar examples/vulnerable-app)")
+    ap.add_argument("--git-history", action="store_true",
+                    help="Também varre os diffs do histórico git por segredos (requer git no PATH)")
     a = ap.parse_args(argv)
 
     findings = []
     for t in a.targets:
         findings += scan(Path(t), include_fixtures=a.include_fixtures)
+        if a.git_history:
+            findings += scan_git_history(Path(t))
 
     if a.sarif:
         print(json.dumps(to_sarif(findings), ensure_ascii=False, indent=2))

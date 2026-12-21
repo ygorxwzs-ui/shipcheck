@@ -187,5 +187,50 @@ class TestV14(unittest.TestCase):
         self.assertIn("Runtime NÃO executado", r.stdout)
 
 
+class TestScanV5(unittest.TestCase):
+    def test_ssrf_sink_and_weak_hashing(self):
+        out = scan_dir({"src/a.py": "import requests, hashlib\nrequests.get(f'https://x/{url}')\nh = hashlib.md5(password.encode()).hexdigest()"})
+        found = rules(out)
+        self.assertIn("ssrf-sink", found)
+        self.assertIn("weak-password-hash", found)
+
+    def test_csrf_heuristic_flags_cookie_post_without_token(self):
+        flagged = scan_dir({"src/a.ts": "app.post('/x', handler); const c = document.cookie;"})
+        self.assertIn("csrf-missing-token", rules(flagged))
+        clean = scan_dir({"src/a.ts": "app.post('/x', handler); // csrf token + SameSite cookie"})
+        self.assertNotIn("csrf-missing-token", rules(clean))
+
+    def test_dep_not_in_lockfile_flagged(self):
+        out = scan_dir({
+            "package.json": '{"dependencies": {"left-pad": "1.0.0", "pakote-inventado": "1.0.0"}}',
+            "package-lock.json": '{"packages": {"node_modules/left-pad": {}}}',
+        })
+        msgs = " ".join(f["message"] for f in out if f["rule"] == "dep-not-in-lockfile")
+        self.assertIn("pakote-inventado", msgs)
+        self.assertNotIn("'left-pad'", msgs)
+
+    def test_git_history_secret_detected(self):
+        import subprocess as sp
+        if not _which_git():
+            self.skipTest("git não disponível")
+        with tempfile.TemporaryDirectory() as d:
+            run = lambda *a: sp.run(a, cwd=d, capture_output=True, text=True, check=True)
+            run("git", "init", "-q")
+            run("git", "config", "user.email", "t@t.t"); run("git", "config", "user.name", "t")
+            Path(d, "cfg.py").write_text("admin_password = 'supersecret123'\n", encoding="utf-8")
+            run("git", "add", "-A"); run("git", "commit", "-qm", "one")
+            Path(d, "cfg.py").unlink()
+            run("git", "add", "-A"); run("git", "commit", "-qm", "two")
+            r = sp.run([sys.executable, str(SCRIPT), d, "--git-history", "--json"],
+                       capture_output=True, text=True)
+            found = {f["rule"] for f in json.loads(r.stdout)}
+            self.assertIn("hardcoded-password", found)
+
+
+def _which_git():
+    import shutil
+    return shutil.which("git")
+
+
 if __name__ == "__main__":
     unittest.main()

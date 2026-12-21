@@ -76,5 +76,31 @@ injeção, storage, headers/CORS). Severidade: **B** = bloqueador de lançamento
 - **Teste:** um erro proposital em staging aparece em log/monitor com contexto (sem vazar segredo)?
 - **Correção:** logging estruturado de erros + alerta básico; sem isso você descobre o incidente pelo usuário.
 
+## 16. SSRF e saída do servidor — B
+- **Teste:** procure sinks onde o **servidor busca uma URL ditada pelo usuário** (importar por URL, webhook de saída, proxy, preview de link). Tente apontar para `http://169.254.169.254/latest/meta-data/` (metadata de nuvem) e para endereços privados da rede.
+- **Falha:** o servidor responde com conteúdo interno/metadata, ou segue redirect para IP privado.
+- **Correção:** allowlist de esquemas (`https` apenas), resolução DNS + bloqueio de faixas privadas/link-local **no momento da conexão**, timeouts curtos, sem seguir redirects para endereços bloqueados.
+
+## 17. CSRF em autenticação por cookie — M/B
+- **Teste:** com sessão por cookie válida, faça um POST state-changing de outra origem (formulário simples) ou sem nenhum header anti-CSRF. Se o cookie não tem `SameSite=Lax/Strict`, o risco sobe.
+- **Falha:** ação executada sem token CSRF e sem checagem de `Origin`/`Sec-Fetch-Site`.
+- **Correção:** token CSRF (padrão do framework) ou checagem de Origin/Referer em toda mutação cookie-auth; `SameSite` como defesa em profundidade, não como única barreira.
+
+## 18. Hashing de senha — B
+- **Teste:** procure como a senha é guardada: `hashlib.md5/sha1` aplicado a senha, comparação direta com literal, ou campo `password` em claro no banco.
+- **Correção:** bcrypt/argon2id/scrypt (ou o provedor de auth do stack) com salt por usuário; comparação em tempo constante; nunca logar o valor.
+
+## 19. Slopsquatting e cadeia de suprimento — M
+- **Teste:** toda dependência declarada **existe de verdade** (nome conferido no registry, downloads/idade plausíveis, escopo correto) e está no lockfile; scripts `preinstall/postinstall` revisados — pacote alucinado pela IA é registrado pelo atacante em dias.
+- **Correção:** gerar o lockfile com install real, remover dependência que não resolve, fixar versões, revisar scripts de install antes de confiar.
+
+## 20. Inventário de rotas fail-closed — B
+- **Teste:** liste **todas** as rotas/endpoints (incluindo webhooks, exports e debug) e classifique cada uma: pública / autenticada (qual papel) / admin. Rota não classificada = achado; rota pública que lê dado = bloqueador até prova contrária.
+- **Correção:** deny-by-default no framework (middleware de auth global com allowlist pública explícita); revisão da lista a cada release que adiciona rota.
+
+## 21. Segredo no histórico do git — B
+- **Teste:** `python scripts/scan.py <repo> --git-history` (ou gitleaks/trufflehog se disponíveis). Apagar o arquivo no commit seguinte **não** revoga o vazamento.
+- **Correção:** rotacionar o segredo **primeiro**; depois, se necessário, reescrever histórico (com aviso a quem clonou) — nessa ordem.
+
 ## Fora de escopo deste checklist
 Pentest profundo, análise de binário, conformidade regulatória (LGPD/PCI/HIPAA) e auditoria de modelo de IA — o ShipCheck é a triagem de pré-lançamento executável em minutos, não substitui auditoria profissional para domínios regulados.

@@ -152,5 +152,40 @@ class TestProbes(unittest.TestCase):
         self.assertIn("confirm-ownership", r.stderr)
 
 
+class TestV14(unittest.TestCase):
+    def test_sarif_output_shape(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "a.ts"; p.write_text("const k='sk_live_abcdefgh12345678';", encoding="utf-8")
+            r = subprocess.run([sys.executable, str(SCRIPT), d, "--sarif"],
+                               capture_output=True, text=True)
+            sarif = json.loads(r.stdout)
+            self.assertEqual(sarif["version"], "2.1.0")
+            run = sarif["runs"][0]
+            self.assertEqual(run["tool"]["driver"]["name"], "shipcheck-scan")
+            self.assertTrue(run["results"])
+            self.assertEqual(run["results"][0]["level"], "error")
+
+    def test_live_classifiers(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("live", ROOT / "scripts" / "live_check.py")
+        live = importlib.util.module_from_spec(spec); spec.loader.exec_module(live)
+        missing = live.classify_headers({}, True)
+        self.assertTrue(any("Content-Security-Policy" in m for m in missing))
+        self.assertTrue(any("HSTS" in m for m in missing))
+        self.assertEqual(live.classify_headers(
+            {"content-security-policy": "x", "strict-transport-security": "y",
+             "x-content-type-options": "nosniff", "referrer-policy": "no-referrer"}, True), [])
+        self.assertEqual(live.classify_exposure("/.env", 200, "API_KEY=x")[1], "segredo")
+        self.assertIsNone(live.classify_exposure("/.env", 404, ""))
+        cookies = live.classify_cookies(["sid=abc; HttpOnly"], True)
+        self.assertTrue(any("Secure" in c for c in cookies))
+
+    def test_report_includes_coverage_ledger(self):
+        r = subprocess.run([sys.executable, str(ROOT / "scripts" / "report.py"), "-"],
+                           input="[]", capture_output=True, text=True)
+        self.assertIn("Cobertura (coverage ledger)", r.stdout)
+        self.assertIn("Runtime NÃO executado", r.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

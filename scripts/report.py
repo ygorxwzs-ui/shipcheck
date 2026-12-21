@@ -28,11 +28,17 @@ def render(findings):
     if not findings:
         lines.append("| — | — | — | Nenhum sinal estático. Runtime ainda não verificado. |")
     by_cat = Counter(f["category"] for f in findings)
+    static_cats = ["segredo", "http", "injeção", "webhook", "cors", "debug", "deploy", "deps"]
+    covered = [c for c in static_cats if by_cat.get(c)]
+    clean = [c for c in static_cats if not by_cat.get(c)]
     lines += ["", "## Contagem por categoria",
               ", ".join(f"{k}: {v}" for k, v in sorted(by_cat.items())) or "—",
-              "", "## Não verificado pelo scanner",
-              "- RLS/regras de banco (teste anon), IDOR entre contas, escalação de privilégio,",
-              "  assinatura de webhook em runtime, rate limit real — ver references/checklist.md."]
+              "", "## Cobertura (coverage ledger)",
+              f"- Estático executado: categorias com sinais — {', '.join(covered) or 'nenhuma'};",
+              f"  sem sinais — {', '.join(clean)}.",
+              "- Runtime NÃO executado por este relatório: RLS/regras (teste anon), IDOR entre contas,",
+              "  escalação de privilégio, assinatura de webhook, rate limit real, headers ao vivo",
+              "  — rode scripts/probes.py e scripts/live_check.py (refs/checklist.md) e anexe as evidências."]
     return "\n".join(lines), bool(crits)
 
 

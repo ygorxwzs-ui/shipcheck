@@ -131,6 +131,9 @@ Report format: [references/report-template.md](references/report-template.md)
 | [scripts/scan.py](scripts/scan.py) | Stdlib-only static scanner (secrets, env, injection sinks, webhooks…). |
 | [scripts/report.py](scripts/report.py) | Turns scanner JSON into a ship/no-ship report draft. |
 | [scripts/probes.py](scripts/probes.py) | Safe runtime probes (anon read, two-account IDOR, forged webhook) — ownership flag required. |
+| [scripts/live_check.py](scripts/live_check.py) | Black-box checks on the deployed app: headers, cookies, CORS, exposed `.env`/`.git`/debug. |
+| [templates/AGENTS.md](templates/AGENTS.md) | Prevention rules to copy into your project so the AI writes it safe from the start. |
+| [references/sources.md](references/sources.md) | Sources and inspiration (vibe-check, Cloudflare security-audit-skill, vibe-shield, OWASP). |
 | [references/runtime-probes.md](references/runtime-probes.md) | Safe runtime probe recipes (anon DB read, two-account IDOR, forged webhook). |
 | [examples/vulnerable-app](examples/vulnerable-app/README.md) | Deliberately vulnerable sample app + expected findings. |
 | [tests/test_scan.py](tests/test_scan.py) | Scanner + report unit tests (`python -m unittest discover tests`). |
@@ -145,6 +148,8 @@ Proposals, not shipped features:
 - [ ] Before/after public case studies with real (sanitized) audits
 
 ## Version
+
+**1.4.0 — 2026-12-20:** improvements from reference repos (benavlabs/vibe-check, Cloudflare security-audit-skill, vibe-shield): black-box live checks (`scripts/live_check.py` — headers/cookies/CORS/exposed paths), SARIF output (`scan.py --sarif`), coverage ledger in reports, prompt-injection guard, mini threat-model step, prevention template (`templates/AGENTS.md`), skill eval scenarios and a sources page.
 
 **1.3.0 — 2026-12-20:** executable runtime probes (`scripts/probes.py`, ownership-gated), scanner v3 rules (eval/pickle/yaml sinks, framework debug, CORS origin reflection, TLS-off), per-line `shipcheck:allow` suppression, and webhook detection scoped to route handlers (fewer false positives).
 

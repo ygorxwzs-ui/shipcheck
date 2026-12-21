@@ -150,10 +150,31 @@ def scan(root: Path, include_fixtures: bool = False):
     return findings
 
 
+def to_sarif(findings):
+    rules, seen = [], {}
+    for f in findings:
+        if f["rule"] not in seen:
+            seen[f["rule"]] = len(rules)
+            rules.append({"id": f["rule"], "name": f["rule"],
+                          "shortDescription": {"text": f"{f['category']}/{f['rule']}"},
+                          "fullDescription": {"text": f["message"]}})
+    level = {"crit": "error", "warn": "warning", "info": "note"}
+    results = [{
+        "ruleId": f["rule"], "level": level.get(f["severity"], "warning"),
+        "message": {"text": f["message"]},
+        "locations": [{"physicalLocation": {
+            "artifactLocation": {"uri": f["file"].replace("\\", "/")},
+            "region": {"startLine": max(1, f["line"])}}}],
+    } for f in findings]
+    return {"$schema": "https://json.schemastore.org/sarif-2.1.0.json", "version": "2.1.0",
+            "runs": [{"tool": {"driver": {"name": "shipcheck-scan", "rules": rules}}, "results": results}]}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="ShipCheck: sinais de launch-blockers (não-vereditos).")
     ap.add_argument("targets", nargs="+")
     ap.add_argument("--json", action="store_true", help="Sai em JSON")
+    ap.add_argument("--sarif", action="store_true", help="Sai em SARIF 2.1.0 (GitHub code scanning)")
     ap.add_argument("--strict", action="store_true", help="Exit 1 se houver achado")
     ap.add_argument("--include-fixtures", action="store_true",
                     help="Inclui tests/ e examples/ do alvo (ex.: auditar examples/vulnerable-app)")
@@ -163,7 +184,9 @@ def main(argv=None):
     for t in a.targets:
         findings += scan(Path(t), include_fixtures=a.include_fixtures)
 
-    if a.json:
+    if a.sarif:
+        print(json.dumps(to_sarif(findings), ensure_ascii=False, indent=2))
+    elif a.json:
         print(json.dumps(findings, ensure_ascii=False, indent=2))
     else:
         for f in findings:

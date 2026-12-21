@@ -79,7 +79,24 @@ $ python scripts/scan.py ./my-app
 3 sinal(is). Confirme cada um com o teste correspondente em references/checklist.md.
 ```
 
-Flags are prompts to verify, never verdicts.
+Flags are prompts to verify, never verdicts. Suppress a justified line with a trailing
+`shipcheck:allow` comment.
+
+### Runtime probes (your own app, test accounts only)
+
+```sh
+# database as anon — must come back closed
+python scripts/probes.py anon-get --url "$SUPABASE_URL/rest/v1/pacientes?select=*" --apikey "$ANON_KEY" --confirm-ownership
+# two-account IDOR — B must be refused on A's record
+python scripts/probes.py idor --base http://localhost:8080 --path /api/pacientes/{id} \
+  --id-do-a 1 --token-a "$TOKEN_A" --token-b "$TOKEN_B" --confirm-ownership
+# forged webhook — must be rejected
+python scripts/probes.py webhook-forge --url http://localhost:8080/api/webhooks/stripe \
+  --payload '{"type":"checkout.session.completed"}' --confirm-ownership
+```
+
+The CLI refuses to run without `--confirm-ownership`. Full recipes:
+[references/runtime-probes.md](references/runtime-probes.md).
 
 ### 3. Give it a target
 
@@ -113,6 +130,7 @@ Report format: [references/report-template.md](references/report-template.md)
 | [references/report-template.md](references/report-template.md) | Ship/no-ship report format + shareable summary. |
 | [scripts/scan.py](scripts/scan.py) | Stdlib-only static scanner (secrets, env, injection sinks, webhooks…). |
 | [scripts/report.py](scripts/report.py) | Turns scanner JSON into a ship/no-ship report draft. |
+| [scripts/probes.py](scripts/probes.py) | Safe runtime probes (anon read, two-account IDOR, forged webhook) — ownership flag required. |
 | [references/runtime-probes.md](references/runtime-probes.md) | Safe runtime probe recipes (anon DB read, two-account IDOR, forged webhook). |
 | [examples/vulnerable-app](examples/vulnerable-app/README.md) | Deliberately vulnerable sample app + expected findings. |
 | [tests/test_scan.py](tests/test_scan.py) | Scanner + report unit tests (`python -m unittest discover tests`). |
@@ -127,6 +145,8 @@ Proposals, not shipped features:
 - [ ] Before/after public case studies with real (sanitized) audits
 
 ## Version
+
+**1.3.0 — 2026-12-20:** executable runtime probes (`scripts/probes.py`, ownership-gated), scanner v3 rules (eval/pickle/yaml sinks, framework debug, CORS origin reflection, TLS-off), per-line `shipcheck:allow` suppression, and webhook detection scoped to route handlers (fewer false positives).
 
 **1.2.0 — 2026-12-20:** scanner v2 (TLS-off, hardcoded password, source maps, CORS wildcards, env×`.env.example` diff, fixture-aware skipping), report generator (`scripts/report.py`), safe runtime-probe recipes, and a deliberately vulnerable example app with expected findings.
 

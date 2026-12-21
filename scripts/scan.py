@@ -31,8 +31,8 @@ RULES = [
      "Token GitHub no código: revogue e regenere; use env/secret manager."),
     ("segredo", "private-key", "crit", re.compile(r"-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----"),
      "Chave privada no repo: rotacione; nunca commite material criptográfico."),
-    ("segredo", "service-role-client", "crit", re.compile(r"service[_-]?role", re.I),
-     "Menção a service_role: se estiver em código de browser, é bypass do RLS — verifique o arquivo."),
+    ("segredo", "service-role-client", "crit", re.compile(r"service[_-]?role", re.I),  # shipcheck:allow (regex/literal de detecção)
+     "Menção a service_role: se estiver em código de browser, é bypass do RLS — verifique o arquivo."),  # shipcheck:allow (regex/literal de detecção)
     ("segredo", "jwt-in-code", "warn", re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\."),
      "JWT hardcoded: se for chave real, rotacione; se for anon key pública, confirme que o RLS fecha o banco."),
     ("segredo", "hardcoded-password", "crit", re.compile(r"(?i)(password|senha)\s*[:=]\s*['\"][^'\"]{8,}['\"]"),
@@ -41,22 +41,28 @@ RULES = [
      "URL localhost hardcoded: quebra em produção — use variável de ambiente."),
     ("injeção", "sql-concat", "warn", re.compile(r"(SELECT|INSERT|UPDATE|DELETE)\b[^;\"']*(\+|`)|\.query\(\s*`[^`]*\$\{"),
      "SQL montada por concatenação/template: use query parametrizada."),
-    ("injeção", "dangerous-html", "warn", re.compile(r"dangerouslySetInnerHTML|document\.write\s*\(|innerHTML\s*="),
+    ("injeção", "dangerous-html", "warn", re.compile(r"dangerouslySetInnerHTML|document\.write\s*\(|innerHTML\s*="),  # shipcheck:allow (regex/literal de detecção)
      "HTML cru a partir de dado: encoding de saída ou sanitização obrigatórios."),
     ("injeção", "shell-exec-input", "warn", re.compile(r"\bexec\s*\(\s*`|\bexec\s*\([^,)]*\+|child_process.*exec[^(]*\([^)]*\$\{"),
      "Comando de shell com interpolação: use spawn com args separados, nunca string com input."),
     ("cors", "wildcard-cors", "warn", re.compile(r"Access-Control-Allow-Origin['\"]?\s*[:=]\s*['\"]?\*|origin\s*:\s*['\"]\*['\"]|(?<![\w.])cors\(\s*\)"),
      "CORS wildcard: nunca com credenciais; use allowlist de origens."),
+    ("cors", "cors-reflect-origin", "warn", re.compile(r"origin\s*:\s*true\b"),  # shipcheck:allow (regex/literal de detecção)
+     "CORS reflete qualquer origem (origin:true): com credenciais, vire allowlist."),  # shipcheck:allow
+    ("injeção", "code-exec", "crit", re.compile(r"\beval\s*\(|new\s+Function\s*\(|pickle\.loads?|yaml\.load\s*\((?!.*Loader\s*=\s*SafeLoader)"),
+     "Execução de código/desserialização insegura sobre dado: eval/Function/pickle/yaml.load sem SafeLoader."),
+    ("debug", "framework-debug", "warn", re.compile(r"debug\s*=\s*True|DEBUG\s*=\s*true|devtools\s*:\s*true", re.I),
+     "Modo debug de framework ligado (reloader/stack interativa): desligue em produção."),
     ("debug", "debug-route", "warn", re.compile(r"['\"`]/debug|['\"`]debug['\"`]\s*:\s*true|DEBUG\s*=\s*true"),
      "Superfície de debug presente: garanta que está desligada em produção."),
-    ("debug", "tls-verification-off", "crit", re.compile(r"verify\s*=\s*False|rejectUnauthorized\s*:\s*false|CERT_NONE"),
+    ("debug", "tls-verification-off", "crit", re.compile(r"verify\s*=\s*False|rejectUnauthorized\s*:\s*false|CERT_NONE"),  # shipcheck:allow (regex/literal de detecção)
      "Verificação TLS desligada: reativa a validação ou o canal vira MITM."),
-    ("deps", "sourcemap-shipped", "info", re.compile(r"sourceMappingURL="),
+    ("deps", "sourcemap-shipped", "info", re.compile(r"sourceMappingURL="),  # shipcheck:allow (regex/literal de detecção)
      "Source map referenciado no artefato público: mapa expõe o código-fonte original."),
 ]
 
 ENV_REF = re.compile(r"(?:process\.env\.|import\.meta\.env\.|os\.environ(?:\.get)?\(|getenv\()\s*\[?\s*['\"]?([A-Z][A-Z0-9_]{2,})")
-PUBLIC_SECRET_NAME = re.compile(r"(NEXT_PUBLIC_|VITE_|PUBLIC_)[A-Z0-9_]*(SECRET|PRIVATE|SERVICE_ROLE|PASSWORD)", re.I)
+PUBLIC_SECRET_NAME = re.compile(r"(NEXT_PUBLIC_|VITE_|PUBLIC_)[A-Z0-9_]*(SECRET|PRIVATE|SERVICE_ROLE|PASSWORD)", re.I)  # shipcheck:allow (regex/literal de detecção)
 
 
 def iter_files(root: Path, include_fixtures: bool):
@@ -96,21 +102,26 @@ def scan(root: Path, include_fixtures: bool = False):
             continue
         is_client = any(h in low for h in CLIENT_HINT)
         for i, line in enumerate(text.splitlines(), 1):
+            if "shipcheck:allow" in line:  # supressão explícita por linha (documente o porquê no código)
+                continue
             for cat, rule, sev, rx, msg in RULES:
                 if rx.search(line):
                     s = sev
-                    if rule == "service-role-client" and not is_client:
+                    if rule == "service-role-client" and not is_client:  # shipcheck:allow
                         s = "info"
                     findings.append({"file": rel, "line": i, "category": cat, "rule": rule,
                                      "severity": s, "message": msg})
             for m in ENV_REF.finditer(line):
                 env_refs.setdefault(m.group(1), f"{rel}:{i}")
-            if PUBLIC_SECRET_NAME.search(line):
+            if PUBLIC_SECRET_NAME.search(line):  # shipcheck:allow
                 findings.append({"file": rel, "line": i, "category": "segredo", "rule": "public-secret-env",
                                  "severity": "crit",
-                                 "message": "Variável pública (NEXT_PUBLIC_/VITE_) com nome de segredo: vai pro bundle do browser. Renomeie, mova p/ servidor e rotacione."})
+                                 "message": "Variável pública (NEXT_PUBLIC_/VITE_) com nome de segredo: vai pro bundle do browser. Renomeie, mova p/ servidor e rotacione."})  # shipcheck:allow (regex/literal de detecção)
 
-        if "webhook" in low or "webhook" in text.lower():
+        # handler de webhook = arquivo de webhook OU rota cujo corpo fala de webhook; menção solta em texto não conta
+        path_hit = "webhook" in low
+        route_hit = bool(re.search(r"(app|router)\.(post|route)|def\s+post|export\s+async\s+function\s+POST|@app\.route", text, re.I)) and "webhook" in text.lower()
+        if path_hit or route_hit:
             if not re.search(r"constructEvent|verify|signature|hmac|timingSafeEqual", text, re.I):
                 findings.append({"file": rel, "line": 0, "category": "webhook", "rule": "webhook-no-signature",
                                  "severity": "warn",

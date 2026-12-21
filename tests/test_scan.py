@@ -113,5 +113,44 @@ class TestReport(unittest.TestCase):
         self.assertIn("SHIP (pendente de runtime)", r.stdout)
 
 
+class TestScanV3(unittest.TestCase):
+    def test_new_rules_tls_eval_and_cors_reflect(self):
+        out = scan_dir({"src/a.py": "import requests\nrequests.get(u, verify=False)\n",
+                        "src/b.ts": "cors({origin: true})\nconst x = eval(input);"})
+        found = rules(out)
+        self.assertIn("tls-verification-off", found)
+        self.assertIn("code-exec", found)
+        self.assertIn("cors-reflect-origin", found)
+
+    def test_suppression_comment_skips_line(self):
+        out = scan_dir({"src/a.ts": "const k = 'sk_live_abcdefgh12345678'; // shipcheck:allow fixture publica de teste"})
+        self.assertNotIn("stripe-live-key", rules(out))
+
+
+class TestProbes(unittest.TestCase):
+    def _probes(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("probes", ROOT / "scripts" / "probes.py")
+        mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+        return mod
+
+    def test_classifiers(self):
+        p = self._probes()
+        self.assertTrue(p.classify_anon(200, 120).startswith("EXPOSTO"))
+        self.assertTrue(p.classify_anon(403, 10).startswith("FECHADO"))
+        self.assertTrue(p.classify_anon(200, 2).startswith("FECHADO"))
+        self.assertTrue(p.classify_idor(200, 200).startswith("EXPOSTO"))
+        self.assertTrue(p.classify_idor(200, 404).startswith("FECHADO"))
+        self.assertTrue(p.classify_webhook(401).startswith("FECHADO"))
+        self.assertTrue(p.classify_webhook(200).startswith("SUSPEITO"))
+
+    def test_probes_require_ownership_flag(self):
+        r = subprocess.run([sys.executable, str(ROOT / "scripts" / "probes.py"), "anon-get",
+                            "--url", "http://127.0.0.1:9/x", "--apikey", "k"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("confirm-ownership", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

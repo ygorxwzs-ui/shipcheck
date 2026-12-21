@@ -27,8 +27,11 @@ python scripts/scan.py <repo-or-folder> [<more>...]   # --json for automation
 ```
 
 It flags secrets in client code, committed `.env`, public-prefix env vars carrying secrets,
-hardcoded `localhost`, injection sinks, unverified webhooks, wildcard CORS, and missing lockfiles.
-A flag is a prompt to verify, not a verdict.
+hardcoded `localhost`, injection sinks, unverified webhooks, wildcard CORS, TLS verification
+disabled, and missing lockfiles. Suppress a justified line with a trailing `shipcheck:allow`
+comment. A flag is a prompt to verify, not a verdict. For runtime checks, use
+`scripts/probes.py` (refuses to run without `--confirm-ownership`; anon-read, two-account
+IDOR, and forged-webhook probes with test accounts only).
 
 ## Workflow
 
@@ -45,6 +48,7 @@ A flag is a prompt to verify, not a verdict.
 11. **Verdict.** Apply the report template ([references/report-template.md](references/report-template.md)): blockers first (steps 4–8 failures), then majors, then polish. **NO-SHIP** if any blocker is verified. Never trade a passing happy-path demo for a failed boundary. Generate the static-findings table with `scripts/report.py` from the scanner JSON, then complete it with runtime evidence — safe probe recipes are in [references/runtime-probes.md](references/runtime-probes.md).
 
 Detailed checks with test recipes and fix directions: [references/checklist.md](references/checklist.md).
+Executable safe probes: [scripts/probes.py](scripts/probes.py); narrative recipes: [references/runtime-probes.md](references/runtime-probes.md).
 
 ## Output
 

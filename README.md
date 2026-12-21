@@ -143,4 +143,13 @@ Ship safe. 🚢
 
 ## Support
 
-If this saved your launch, you can [buy me a coffee](https://buymeacoffee.com/ygorxwzs0) or [support via GitHub Sponsors](https://github.com/sponsors/ygorxwzs-ui) — voluntary, never required. More of my open-source work and [contribution activity](https://github.com/ygorxwzs-ui?tab=overview#js-contribution-activity-description) are on my profile.
+<div align="center">
+
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/ygorxwzs0)
+[![GitHub Sponsors](https://img.shields.io/badge/-GitHub%20Sponsors-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/ygorxwzs-ui)
+[![GitHub stars](https://img.shields.io/github/stars/ygorxwzs-ui/shipcheck?style=for-the-badge&color=f59e0b)](https://github.com/ygorxwzs-ui/shipcheck/stargazers)
+
+<sub>☕ Voluntary support — never required, always appreciated.<br>
+📊 <a href="https://github.com/ygorxwzs-ui?tab=overview#js-contribution-activity-description">My contribution activity</a> · 🌐 <a href="https://ygorfolio.vercel.app">Portfolio</a> · 💼 <a href="https://www.linkedin.com/in/ygorbarbosadev/">LinkedIn</a></sub>
+
+</div>

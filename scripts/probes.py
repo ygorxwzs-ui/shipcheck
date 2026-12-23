@@ -58,8 +58,8 @@ def classify_idor(status_a: int, status_b: int) -> str:
 
 
 def classify_webhook(status: int) -> str:
-    if status in (400, 401, 403):
-        return "FECHADO: forjado rejeitado sem assinatura válida"
+    if status in (401, 403):
+        return "RECUSADO: requisição rejeitada; confirme assinatura e ausência de mudança de estado"
     if 200 <= status < 300:
         return "SUSPEITO: aceitou sem assinatura — confirme se houve MUDANÇA DE ESTADO; se houve, bloqueador"
     return f"INCONCLUSIVO: HTTP {status} — confira os logs do handler"

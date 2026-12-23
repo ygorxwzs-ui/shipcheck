@@ -150,7 +150,8 @@ class TestProbes(unittest.TestCase):
         self.assertTrue(p.classify_anon(200, b"<html>").startswith("INCONCLUSIVO"))
         self.assertTrue(p.classify_idor(200, 200).startswith("INCONCLUSIVO"))
         self.assertTrue(p.classify_idor(200, 404).startswith("RECUSADO"))
-        self.assertTrue(p.classify_webhook(401).startswith("FECHADO"))
+        self.assertTrue(p.classify_webhook(401).startswith("RECUSADO"))
+        self.assertTrue(p.classify_webhook(400).startswith("INCONCLUSIVO"))
         self.assertTrue(p.classify_webhook(200).startswith("SUSPEITO"))
 
     def test_probes_require_ownership_flag(self):

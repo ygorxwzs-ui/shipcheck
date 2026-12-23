@@ -82,6 +82,22 @@ class TestCli(unittest.TestCase):
             self.assertIn("NO-SHIP", report.stdout)
             self.assertIn("Cobertura (coverage ledger)", report.stdout)
 
+    def test_report_rejects_empty_invalid_and_missing_input(self):
+        with tempfile.TemporaryDirectory() as d:
+            cases = {
+                "empty.json": "",
+                "invalid.json": "{",
+                "wrong-shape.json": "{}",
+                "missing-fields.json": "[{}]",
+            }
+            write_files(d, cases)
+            for name in (*cases, "missing.json"):
+                with self.subTest(name=name):
+                    result = run_cli("report", str(Path(d) / name))
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn("cannot read findings", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+
 
 class TestSummary(unittest.TestCase):
     def run_summary(self, findings, *flags):

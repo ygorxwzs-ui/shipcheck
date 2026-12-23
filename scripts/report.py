@@ -45,9 +45,15 @@ def render(findings):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    src = sys.stdin.read() if not argv or argv[0] == "-" else open(argv[0], encoding="utf-8").read()
-    findings = json.loads(src or "[]")
-    report, has_crit = render(findings)
+    try:
+        src = sys.stdin.read() if not argv or argv[0] == "-" else open(argv[0], encoding="utf-8").read()
+        findings = json.loads(src)
+        if not isinstance(findings, list) or not all(isinstance(f, dict) for f in findings):
+            raise ValueError("findings must be a list of objects")
+        report, has_crit = render(findings)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"shipcheck: cannot read findings: {exc}", file=sys.stderr)
+        return 2
     print(report)
     return 1 if has_crit else 0
 

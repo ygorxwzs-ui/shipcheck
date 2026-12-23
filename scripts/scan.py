@@ -250,6 +250,10 @@ def main(argv=None):
                     help="Também varre os diffs do histórico git por segredos (requer git no PATH)")
     a = ap.parse_args(argv)
 
+    for target in a.targets:
+        if not Path(target).exists():
+            ap.error(f"path does not exist: {target}")
+
     findings = []
     for t in a.targets:
         findings += scan(Path(t), include_fixtures=a.include_fixtures)

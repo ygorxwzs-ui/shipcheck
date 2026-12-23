@@ -100,6 +100,8 @@ shipcheck report findings.json                   # Markdown ship/no-ship draft
 `shipcheck probes ...` and `shipcheck live <url>` wrap the runtime checks below and still require `--confirm-ownership`.
 `shipcheck mcp` starts the MCP server over stdio.
 
+If any scan target does not exist, the CLI exits with code 2 instead of reporting a clean scan.
+
 **GitHub Action** - add `.github/workflows/shipcheck.yml`:
 
 ```yaml

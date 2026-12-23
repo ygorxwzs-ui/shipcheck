@@ -28,6 +28,16 @@ def write_files(directory, files):
 
 
 class TestCli(unittest.TestCase):
+    def test_missing_target_fails_without_clean_result(self):
+        with tempfile.TemporaryDirectory() as d:
+            missing = str(Path(d) / "missing")
+            for arguments in ((missing, "--json"), ("scan", d, missing, "--json", "--fail-on", "crit")):
+                with self.subTest(arguments=arguments):
+                    result = run_cli(*arguments)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn(missing, result.stderr)
+                    self.assertEqual(result.stdout, "")
+
     def test_scan_json_and_fail_on_threshold(self):
         with tempfile.TemporaryDirectory() as d:
             write_files(d, {"src/client.ts": "export const k = 'sk_live_abcdefgh12345678';"})

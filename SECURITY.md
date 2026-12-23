@@ -11,9 +11,15 @@
   then it POSTs the Markdown summary to the pull request's issue-comments endpoint on
   `GITHUB_API_URL` (default `https://api.github.com`). It reads the token from `GH_TOKEN` /
   `GITHUB_TOKEN` (the Action passes `github-token`) and never prints it.
-- `scripts/probes.py` and `scripts/live_check.py` make **read-only HTTP requests to the URL you
-  pass**, and refuse to run without `--confirm-ownership`. Use them only on apps you own or are
-  authorized to test, with test accounts — never against third-party systems.
+- `scripts/live_check.py` and the `anon-get` and `idor` probes send GET requests. GET endpoints
+  can still have side effects in a misconfigured application. `webhook-forge` sends a POST and
+  **can change application state**: use it only in an isolated test environment with test accounts
+  and test payment credentials. All probes require `--confirm-ownership` and authorization.
+- Runtime probes may receive sensitive data from the target. Limit queries to known test records;
+  responses are read only up to a bounded size, but this does not guarantee that returned data is
+  non-sensitive. Avoid passing credentials as command-line arguments on shared machines.
+- Runtime probes and live checks do not follow redirects; review and authorize the destination
+  separately before testing it. A redirect is not proof that a protected resource is closed.
 - The skill never asks for credentials. Database/API keys used by probes belong in your shell
   environment for that run only; the skill does not persist them.
 - `examples/vulnerable-app/` is a **deliberately vulnerable fixture** with fake values

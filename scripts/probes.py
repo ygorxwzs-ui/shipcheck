@@ -24,22 +24,36 @@ import sys
 import urllib.error
 import urllib.request
 
+MAX_RESPONSE_BYTES = 64 * 1024
 
-def classify_anon(status: int, body_len: int) -> str:
-    if status == 200 and body_len > 2:
-        return "EXPOSTO: anon leu dados — bloqueador (verifique se são só linhas de teste; pare aqui)"
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def classify_anon(status: int, body: bytes) -> str:
     if status in (401, 403):
-        return "FECHADO: anon recusado"
+        return "RECUSADO: acesso anônimo recusado nesta consulta"
     if status == 200:
-        return "FECHADO: 200 vazio (nenhuma linha visível ao anon)"
+        if len(body) > MAX_RESPONSE_BYTES:
+            return "INCONCLUSIVO: resposta truncada — confirme manualmente"
+        try:
+            data = json.loads(body)
+        except (ValueError, UnicodeDecodeError):
+            data = None
+        if isinstance(data, list):
+            if data:
+                return "EXPOSTO: anon leu dados — verifique se são só linhas de teste; pare aqui"
+            return "SEM LINHAS: lista vazia nesta consulta; isso não prova a configuração das regras"
     return f"INCONCLUSIVO: HTTP {status} — confirme manualmente"
 
 
 def classify_idor(status_a: int, status_b: int) -> str:
     if status_a == 200 and status_b == 200:
-        return "EXPOSTO: B leu o registro da A — IDOR/bloqueador"
+        return "INCONCLUSIVO: A e B receberam HTTP 200 — confirme se B recebeu o registro de teste da A"
     if status_a == 200 and status_b in (401, 403, 404):
-        return "FECHADO: B recusado no registro da A"
+        return "RECUSADO: B recebeu 401/403/404 nesta consulta; confirme conta e rota"
     return f"INCONCLUSIVO: A={status_a} B={status_b} — revise o cenário (IDs existem? token válido?)"
 
 
@@ -54,10 +68,11 @@ def classify_webhook(status: int) -> str:
 def _request(url, method="GET", headers=None, body=None):
     req = urllib.request.Request(url, method=method, headers=headers or {}, data=body)
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
-            return r.status, r.read()
+        with urllib.request.build_opener(_NoRedirect()).open(req, timeout=15) as r:
+            return r.status, r.read(MAX_RESPONSE_BYTES + 1)
     except urllib.error.HTTPError as e:
-        return e.code, e.read()
+        with e:
+            return e.code, e.read(MAX_RESPONSE_BYTES + 1)
     except urllib.error.URLError as e:
         print(f"ERRO DE REDE: {e.reason}", file=sys.stderr)
         raise SystemExit(3)
@@ -69,13 +84,16 @@ def main(argv=None):
 
     p = sub.add_parser("anon-get", help="GET como anon com a chave pública")
     p.add_argument("--url", required=True); p.add_argument("--apikey", required=True)
+    p.add_argument("--confirm-ownership", action="store_true", default=argparse.SUPPRESS)
 
     p = sub.add_parser("idor", help="Teste duas-contas: B tenta ler o registro da A")
     p.add_argument("--base", required=True); p.add_argument("--path", required=True, help="Ex.: /api/pacientes/{id}")
     p.add_argument("--id-do-a", required=True); p.add_argument("--token-a", required=True); p.add_argument("--token-b", required=True)
+    p.add_argument("--confirm-ownership", action="store_true", default=argparse.SUPPRESS)
 
     p = sub.add_parser("webhook-forge", help="POST forjado sem assinatura")
     p.add_argument("--url", required=True); p.add_argument("--payload", required=True)
+    p.add_argument("--confirm-ownership", action="store_true", default=argparse.SUPPRESS)
 
     ap.add_argument("--confirm-ownership", action="store_true",
                     help="Obrigatório: declara que o app é seu ou você tem autorização escrita para testar")
@@ -86,7 +104,7 @@ def main(argv=None):
 
     if a.cmd == "anon-get":
         status, body = _request(a.url, headers={"apikey": a.apikey, "Authorization": f"Bearer {a.apikey}"})
-        print(f"HTTP {status} ({len(body)} bytes) -> {classify_anon(status, len(body))}")
+        print(f"HTTP {status} ({len(body)} bytes) -> {classify_anon(status, body)}")
     elif a.cmd == "idor":
         path = a.path.replace("{id}", a.id_do_a)
         sa, _ = _request(a.base.rstrip("/") + path, headers={"Authorization": f"Bearer {a.token_a}"})

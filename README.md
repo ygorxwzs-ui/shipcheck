@@ -18,14 +18,14 @@
 
 ## What it does
 
-Your vibe-coded app looks done. ShipCheck answers **ship or no-ship** — with evidence.
+Your vibe-coded app looks done. ShipCheck helps you collect evidence for a launch decision.
 
 It audits the trust boundaries AI generators skip: whose data the database actually exposes,
 which key shipped to the browser, whether the payment webhook is real, whether user A's
 record opens for user B, and whether a fresh clone even runs. Read-only by default, test
 accounts only, no real user data touched.
 
-| Gate | What gets proven |
+| Manual gate | Evidence to collect (not proven by the static scan alone) |
 | --- | --- |
 | Database closed | RLS/rules hold when called as `anon` with the public frontend key |
 | No secret in the client | No `service_role`/`sk_live`/private key in browser code, bundle, or git history |
@@ -37,6 +37,14 @@ accounts only, no real user data touched.
 **Not a pentest. Not a compliance audit. A pre-launch triage you can rerun in minutes.**
 
 ## Quick start
+
+Choose the surface that fits your workflow:
+
+- **Local CLI:** `pip install .`, then `shipcheck scan path/to/your-app --json`.
+- **GitHub Action:** add the [workflow below](#3-cli-github-action-and-mcp-server).
+- **Agent skill or MCP:** install the skill below or configure the MCP server.
+
+The static scan is a triage, not proof that authorization, payments or runtime behavior are safe.
 
 ### 1. Install the skill
 
@@ -72,7 +80,7 @@ python scripts/scan.py path/to/your-app --json   # for automation
 
 ```console
 $ python scripts/scan.py ./my-app
-./my-app/.env:0 [crit] (segredo/env-committed) Arquivo .env no repo: …
+./my-app/.env:0 [crit] (segredo/env-committed) Arquivo .env encontrado no alvo: …
 ./my-app/src/supabaseClient.ts:3 [crit] (segredo/public-secret-env) Variável pública com nome de segredo …
 ./my-app/src/api.ts:12 [warn] (http/hardcoded-localhost) URL localhost hardcoded …
 
@@ -131,6 +139,11 @@ read-only, so set `comment: "false"` if you don't want the comment step to warn.
 Inputs: `path` (default `.`), `fail-on` (default `crit`), `include-fixtures`, `git-history`, `comment`
 (default `true`), `github-token`. Outputs: `findings`, `critical`, `warnings`.
 
+The history scan checks at most 300 commits available in the local clone. A shallow checkout
+contains less history, and an unavailable or failed Git scan returns an error rather than a clean result.
+The static scan excludes `node_modules`, `.git`, `dist`, `build`, `target`, `.next`, Python
+virtual environments and, by default, top-level tests and examples. Scan build artifacts separately.
+
 **MCP server** (stdio, newline-delimited JSON-RPC, read-only):
 
 ```sh
@@ -165,7 +178,9 @@ python scripts/probes.py webhook-forge --url http://localhost:8080/api/webhooks/
   --payload '{"type":"checkout.session.completed"}' --confirm-ownership
 ```
 
-The CLI refuses to run without `--confirm-ownership`. Full recipes:
+Runtime probes refuse to run without `--confirm-ownership`. The forged-webhook probe sends a
+POST and can change state: use an isolated test environment and test payment credentials.
+HTTP status alone is not proof that an IDOR exists or that a system is secure. Full recipes:
 [references/runtime-probes.md](references/runtime-probes.md).
 
 ### 4. Give it a target
@@ -242,6 +257,10 @@ Proposals, not shipped features:
 Issues and PRs welcome — a small, tested, well-explained change beats a big one.
 Run `python -m unittest discover tests` before opening a PR. No CLA, MIT license:
 use it, fork it, improve it.
+
+When contributing a scanner rule, add a positive fixture and a negative or ambiguous fixture
+in `tests/test_scan.py`; assert the rule ID and severity where applicable. Document the rule's
+limits and avoid including real secrets or user data. Keep network tests local and isolated.
 
 ---
 

@@ -17,6 +17,11 @@ import urllib.request
 PROBE_PATHS = ["/.env", "/.git/config", "/debug", "/actuator/health", "/swagger-ui.html", "/api/docs"]  # shipcheck:allow (paths sondados)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def classify_headers(headers: dict, is_https: bool):
     """headers: dict com chaves minúsculas. Retorna lista de achados (string)."""
     out = []
@@ -34,18 +39,21 @@ def classify_headers(headers: dict, is_https: bool):
 def classify_cookies(set_cookies, is_https: bool):
     out = []
     for c in set_cookies:
-        low = c.lower()
+        attributes = {part.strip().split("=", 1)[0].lower() for part in c.split(";")[1:]}
         name = c.split("=", 1)[0].strip() or "cookie"
-        if is_https and "secure" not in low:
+        if is_https and "secure" not in attributes:
             out.append(f"Cookie '{name}' sem Secure em HTTPS.")
-        if "httponly" not in low:
+        if "httponly" not in attributes:
             out.append(f"Cookie '{name}' sem HttpOnly (token legível por JS).")
-        if "samesite" not in low:
+        if "samesite" not in attributes:
             out.append(f"Cookie '{name}' sem SameSite.")
     return out
 
 
 def classify_exposure(path: str, status: int, body: str):
+    if 300 <= status < 400:
+        return ("info", "coverage", "redirect-unverified",
+                f"Redirecionamento em {path}: destino não verificado; autorize-o separadamente.")
     if status != 200:
         return None
     if path == "/.env" and re.search(r"(?m)^[A-Z][A-Z0-9_]*=", body):
@@ -63,10 +71,11 @@ def _get(url, headers=None, method="GET"):
     req = urllib.request.Request(url, method=method,
                                  headers={"User-Agent": "ShipCheck/1.0 (+auditoria autorizada)", **(headers or {})})
     try:
-        with urllib.request.urlopen(req, timeout=12) as r:
-            return r.status, dict((k.lower(), v) for k, v in r.headers.items()), r.headers.get_all("Set-Cookie") or [], r.read().decode("utf-8", "ignore")[:8000]
+        with urllib.request.build_opener(_NoRedirect()).open(req, timeout=12) as r:
+            return r.status, dict((k.lower(), v) for k, v in r.headers.items()), r.headers.get_all("Set-Cookie") or [], r.read(8000).decode("utf-8", "ignore")
     except urllib.error.HTTPError as e:
-        return e.code, dict((k.lower(), v) for k, v in e.headers.items()), e.headers.get_all("Set-Cookie") or [], ""
+        with e:
+            return e.code, dict((k.lower(), v) for k, v in e.headers.items()), e.headers.get_all("Set-Cookie") or [], ""
     except urllib.error.URLError as e:
         print(f"ERRO DE REDE em {url}: {e.reason}", file=sys.stderr)
         raise SystemExit(3)
@@ -88,6 +97,9 @@ def main(argv=None):
     findings = []
 
     status, headers, cookies, body = _get(base + "/")
+    if 300 <= status < 400:
+        print("shipcheck: URL redirecionou; destino não verificado, informe a URL final autorizada", file=sys.stderr)
+        return 2
     for msg in classify_headers(headers, is_https):
         findings.append({"severity": "warn", "category": "headers", "rule": "missing-header", "message": msg})
     for msg in classify_cookies(cookies, is_https):

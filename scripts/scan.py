@@ -99,13 +99,13 @@ def scan(root: Path, include_fixtures: bool = False):
         if f.name.startswith(".env") and "example" not in f.name and env_example_name != f.name:
             findings.append({"file": rel, "line": 0, "category": "segredo", "rule": "env-committed",
                              "severity": "crit",
-                             "message": "Arquivo .env no repo: tire do git, rotacione o que estiver nele e garanta .env no .gitignore."})
+                             "message": "Arquivo .env encontrado no alvo: confirme se está versionado ou exposto; se houver vazamento, rotacione os segredos."})
         if f.suffix.lower() not in CODE_EXTS:
             continue
         try:
             text = f.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
+        except OSError as exc:
+            raise OSError(f"could not read {f}: {exc}") from exc
         is_client = any(h in low for h in CLIENT_HINT)
         for i, line in enumerate(text.splitlines(), 1):
             if "shipcheck:allow" in line:  # supressão explícita por linha (documente o porquê no código)
@@ -155,20 +155,25 @@ def scan(root: Path, include_fixtures: bool = False):
             findings.append({"file": str(root), "line": 0, "category": "deploy", "rule": "env-example-missing",
                              "severity": "warn",
                              "message": f"O código lê {len(env_refs)} env vars e não há .env.example: {', '.join(sorted(env_refs)[:8])}…"})
-    if (names & {"package.json", "pyproject.toml", "requirements.txt", "pom.xml", "Gemfile", "go.mod"}) and not has_lockfile:
+    js_manifest_without_lock = "package.json" in names and not names.intersection(
+        {"package-lock.json", "yarn.lock", "pnpm-lock.yaml"}
+    )
+    if js_manifest_without_lock or (
+        names & {"pyproject.toml", "requirements.txt", "pom.xml", "Gemfile", "go.mod"} and not has_lockfile
+    ):
         findings.append({"file": str(root), "line": 0, "category": "deps", "rule": "lockfile-missing",
                          "severity": "warn",
                          "message": "Manifesto de dependências sem lockfile: build não reproduzível (fresh-clone pode divergir)."})
 
     # anti-slopsquatting: dependência declarada que NÃO está no lockfile (nome alucinado commonly)
-    if has_lockfile:
+    js_lockfiles = [f for f in files if f.name in ("package-lock.json", "yarn.lock", "pnpm-lock.yaml")]
+    if js_lockfiles:
         lock_text = ""
-        for f in files:
-            if f.name in ("package-lock.json", "yarn.lock", "pnpm-lock.yaml"):
-                try:
-                    lock_text += f.read_text(encoding="utf-8", errors="replace")[:500_000]
-                except OSError:
-                    pass
+        for f in js_lockfiles:
+            try:
+                lock_text += f.read_text(encoding="utf-8", errors="replace")
+            except OSError as exc:
+                raise OSError(f"could not read lockfile {f}: {exc}") from exc
         for f in files:
             if f.name == "package.json" and f.parent == root:
                 try:
@@ -177,7 +182,7 @@ def scan(root: Path, include_fixtures: bool = False):
                     continue
                 declared = set(manifest.get("dependencies", {})) | set(manifest.get("devDependencies", {}))
                 for dep in sorted(declared):
-                    if dep not in lock_text:
+                    if not re.search(r"(?<![\w.@-])" + re.escape(dep) + r"(?![\w.@/-])", lock_text):
                         findings.append({"file": str(f), "line": 0, "category": "deps", "rule": "dep-not-in-lockfile",
                                          "severity": "warn",
                                          "message": f"Dependência '{dep}' declarada mas ausente do lockfile: verifique se o pacote existe (risco de slopsquatting) e rode o install que atualiza o lock."})
@@ -197,11 +202,11 @@ def scan_git_history(root: Path):
     try:
         out = subprocess.run(
             ["git", "log", "--all", "-U0", "--no-color", "-p", "--max-count=300"],
-            cwd=root, capture_output=True, text=True, timeout=60, errors="replace")
-    except (OSError, subprocess.SubprocessError):
-        return []
+            cwd=root if root.is_dir() else root.parent, capture_output=True, text=True, timeout=60, errors="replace")
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise OSError(f"git history scan failed: {exc}") from exc
     if out.returncode != 0:
-        return []
+        raise OSError("git history scan failed; verify the target is a Git repository with commits")
     findings, seen = [], set()
     secret_rules = [(r, rx) for (_c, r, sev, rx, _m) in RULES if sev == "crit"]
     for line in out.stdout.splitlines():
@@ -256,9 +261,18 @@ def main(argv=None):
 
     findings = []
     for t in a.targets:
-        findings += scan(Path(t), include_fixtures=a.include_fixtures)
+        try:
+            findings += scan(Path(t), include_fixtures=a.include_fixtures)
+        except OSError as exc:
+            print(f"shipcheck: scan failed: {exc}", file=sys.stderr)
+            return 2
         if a.git_history:
-            findings += scan_git_history(Path(t))
+            try:
+                findings += scan_git_history(Path(t))
+            except OSError as exc:
+                print(f"shipcheck: {exc}", file=sys.stderr)
+                return 2
+            print("shipcheck: git history scan is limited to 300 commits available locally", file=sys.stderr)
 
     if a.sarif:
         print(json.dumps(to_sarif(findings), ensure_ascii=False, indent=2))

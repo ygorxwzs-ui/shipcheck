@@ -40,7 +40,7 @@ def render_markdown(findings, title="ShipCheck"):
     elif c["warn"]:
         verdict = "REVIEW (warnings only)"
     else:
-        verdict = "No static blockers found"
+        verdict = "No critical or warning signals found"
     lines = [
         COMMENT_MARKER,
         f"## {title} - static scan",

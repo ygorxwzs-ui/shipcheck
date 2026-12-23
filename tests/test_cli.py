@@ -38,6 +38,13 @@ class TestCli(unittest.TestCase):
                     self.assertIn(missing, result.stderr)
                     self.assertEqual(result.stdout, "")
 
+    def test_git_history_without_repository_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            result = run_cli("scan", d, "--json", "--git-history")
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("git history scan failed", result.stderr)
+            self.assertEqual(result.stdout, "")
+
     def test_scan_json_and_fail_on_threshold(self):
         with tempfile.TemporaryDirectory() as d:
             write_files(d, {"src/client.ts": "export const k = 'sk_live_abcdefgh12345678';"})
@@ -123,7 +130,7 @@ class TestSummary(unittest.TestCase):
     def test_clean_run_and_comment_without_token_is_safe(self):
         result, summary, outputs = self.run_summary([], "--fail-on", "crit", "--comment")
         self.assertEqual(result.returncode, 0)
-        self.assertIn("No static blockers found", result.stdout)
+        self.assertIn("No critical or warning signals found", result.stdout)
         self.assertIn("findings=0", outputs)
         self.assertNotIn("commented on PR", result.stderr)
 
@@ -211,6 +218,18 @@ class TestMcpServer(unittest.TestCase):
         self.assertEqual(responses[0]["result"], {})
         self.assertEqual(responses[1]["error"]["code"], -32700)
         self.assertEqual(responses[2]["error"]["code"], -32600)
+
+    def test_invalid_arguments_do_not_stop_server(self):
+        responses = self.call_server([
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+             "params": {"name": "shipcheck_scan", "arguments": "invalid"}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+             "params": {"name": "shipcheck_scan", "arguments": {"path": ".", "gitHistory": "false"}}},
+            {"jsonrpc": "2.0", "id": 3, "method": "ping"},
+        ])
+        self.assertTrue(responses[0]["result"]["isError"])
+        self.assertTrue(responses[1]["result"]["isError"])
+        self.assertEqual(responses[2]["result"], {})
 
 
 if __name__ == "__main__":

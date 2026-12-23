@@ -1,9 +1,15 @@
 import json
+import os
+import contextlib
+import io
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "scan.py"
@@ -110,7 +116,8 @@ class TestReport(unittest.TestCase):
     def test_report_ship_pending_when_clean(self):
         r = self._report([])
         self.assertEqual(r.returncode, 0)
-        self.assertIn("SHIP (pendente de runtime)", r.stdout)
+        self.assertIn("AGUARDANDO VERIFICAÇÕES", r.stdout)
+        self.assertNotIn("SHIP (pendente", r.stdout)
 
 
 class TestScanV3(unittest.TestCase):
@@ -136,11 +143,13 @@ class TestProbes(unittest.TestCase):
 
     def test_classifiers(self):
         p = self._probes()
-        self.assertTrue(p.classify_anon(200, 120).startswith("EXPOSTO"))
-        self.assertTrue(p.classify_anon(403, 10).startswith("FECHADO"))
-        self.assertTrue(p.classify_anon(200, 2).startswith("FECHADO"))
-        self.assertTrue(p.classify_idor(200, 200).startswith("EXPOSTO"))
-        self.assertTrue(p.classify_idor(200, 404).startswith("FECHADO"))
+        self.assertTrue(p.classify_anon(200, b'[{"id":1}]').startswith("EXPOSTO"))
+        self.assertTrue(p.classify_anon(403, b"").startswith("RECUSADO"))
+        self.assertTrue(p.classify_anon(200, b"[]\n").startswith("SEM LINHAS"))
+        self.assertTrue(p.classify_anon(200, b"{}").startswith("INCONCLUSIVO"))
+        self.assertTrue(p.classify_anon(200, b"<html>").startswith("INCONCLUSIVO"))
+        self.assertTrue(p.classify_idor(200, 200).startswith("INCONCLUSIVO"))
+        self.assertTrue(p.classify_idor(200, 404).startswith("RECUSADO"))
         self.assertTrue(p.classify_webhook(401).startswith("FECHADO"))
         self.assertTrue(p.classify_webhook(200).startswith("SUSPEITO"))
 
@@ -150,6 +159,89 @@ class TestProbes(unittest.TestCase):
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)
         self.assertIn("confirm-ownership", r.stderr)
+
+    def test_ownership_flag_after_subcommand_is_accepted(self):
+        r = subprocess.run([sys.executable, str(ROOT / "scripts" / "probes.py"), "anon-get",
+                            "--url", "http://127.0.0.1:9/x", "--apikey", "k", "--confirm-ownership"],
+                           capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(r.returncode, 2)
+        self.assertNotIn("unrecognized arguments", r.stderr)
+
+    def test_all_probe_commands_accept_ownership_flag(self):
+        p = self._probes()
+        commands = [
+            ["anon-get", "--url", "http://localhost/", "--apikey", "test"],
+            ["idor", "--base", "http://localhost", "--path", "/{id}",
+             "--id-do-a", "1", "--token-a", "a", "--token-b", "b"],
+            ["webhook-forge", "--url", "http://localhost/", "--payload", "{}"],
+        ]
+        for command in commands:
+            for args in (["--confirm-ownership", *command], [*command, "--confirm-ownership"]):
+                with self.subTest(args=args), patch.object(p, "_request", return_value=(403, b"")):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        self.assertEqual(p.main(args), 0)
+
+    def test_truncated_anon_response_is_inconclusive(self):
+        p = self._probes()
+        self.assertTrue(p.classify_anon(200, b"[]" + b" " * p.MAX_RESPONSE_BYTES).startswith("INCONCLUSIVO"))
+
+    def test_anon_probe_against_local_http_server(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"[]\n")
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            r = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "probes.py"), "anon-get",
+                 "--url", f"http://127.0.0.1:{server.server_port}/", "--apikey", "test-key",
+                 "--confirm-ownership"],
+                capture_output=True, text=True, encoding="utf-8", timeout=30,
+                env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("SEM LINHAS", r.stdout)
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)
+            server.server_close()
+
+    def test_probe_does_not_forward_credentials_on_redirect(self):
+        p = self._probes()
+        requests = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append(self.path)
+                if self.path == "/redirect":
+                    self.send_response(302)
+                    self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/destination")
+                else:
+                    self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            status, _ = p._request(f"http://127.0.0.1:{server.server_port}/redirect",
+                                   headers={"Authorization": "Bearer test-only"})
+            self.assertEqual(status, 302)
+            self.assertEqual(requests, ["/redirect"])
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)
+            server.server_close()
 
 
 class TestV14(unittest.TestCase):
@@ -177,8 +269,12 @@ class TestV14(unittest.TestCase):
              "x-content-type-options": "nosniff", "referrer-policy": "no-referrer"}, True), [])
         self.assertEqual(live.classify_exposure("/.env", 200, "API_KEY=x")[1], "segredo")
         self.assertIsNone(live.classify_exposure("/.env", 404, ""))
+        self.assertEqual(live.classify_exposure("/.env", 302, "")[2], "redirect-unverified")
         cookies = live.classify_cookies(["sid=abc; HttpOnly"], True)
         self.assertTrue(any("Secure" in c for c in cookies))
+        cookies = live.classify_cookies(["secure_session=abc; HttpOnly; SameSite=Lax"], True)
+        self.assertTrue(any("Secure" in c for c in cookies))
+        self.assertEqual(live.classify_cookies(["sid=abc; secure; httponly; samesite=Lax"], True), [])
 
     def test_report_includes_coverage_ledger(self):
         r = subprocess.run([sys.executable, str(ROOT / "scripts" / "report.py"), "-"],
@@ -209,6 +305,18 @@ class TestScanV5(unittest.TestCase):
         self.assertIn("pakote-inventado", msgs)
         self.assertNotIn("'left-pad'", msgs)
 
+    def test_non_js_lockfile_does_not_produce_js_dependency_claim(self):
+        out = scan_dir({"package.json": '{"dependencies":{"react":"1"}}', "uv.lock": ""})
+        self.assertNotIn("dep-not-in-lockfile", rules(out))
+        self.assertIn("lockfile-missing", rules(out))
+
+    def test_dependency_name_must_not_match_substring(self):
+        out = scan_dir({
+            "package.json": '{"dependencies":{"react":"1"}}',
+            "package-lock.json": '{"packages":{"node_modules/react-dom":{}}}',
+        })
+        self.assertIn("dep-not-in-lockfile", rules(out))
+
     def test_git_history_secret_detected(self):
         import subprocess as sp
         if not _which_git():
@@ -225,6 +333,13 @@ class TestScanV5(unittest.TestCase):
                        capture_output=True, text=True)
             found = {f["rule"] for f in json.loads(r.stdout)}
             self.assertIn("hardcoded-password", found)
+
+    def test_git_history_failure_is_not_clean(self):
+        from scripts import scan
+        with tempfile.TemporaryDirectory() as d:
+            with patch("subprocess.run", side_effect=FileNotFoundError("git unavailable")):
+                with self.assertRaises(OSError):
+                    scan.scan_git_history(Path(d))
 
 
 def _which_git():

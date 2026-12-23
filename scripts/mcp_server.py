@@ -76,8 +76,16 @@ def _counts(findings):
 
 
 def call_tool(name, arguments):
-    arguments = arguments or {}
+    if arguments is None:
+        arguments = {}
+    if not isinstance(arguments, dict):
+        return _text_result("arguments must be an object", is_error=True)
     if name == "shipcheck_scan":
+        if set(arguments) - {"path", "includeFixtures", "gitHistory"}:
+            return _text_result("unknown scan argument", is_error=True)
+        if any(key in arguments and not isinstance(arguments[key], bool)
+               for key in ("includeFixtures", "gitHistory")):
+            return _text_result("includeFixtures and gitHistory must be booleans", is_error=True)
         raw_path = arguments.get("path")
         if not isinstance(raw_path, str) or not raw_path.strip():
             return _text_result("path is required", is_error=True)
@@ -96,9 +104,13 @@ def call_tool(name, arguments):
             f"{len(findings)} signal(s): {counts['crit']} critical, {counts['warn']} warning(s), "
             f"{counts['info']} note(s). Static signals only - confirm with references/checklist.md."
         )
+        if arguments.get("gitHistory"):
+            summary += " Git history is limited to 300 commits available locally."
         return _text_result(summary + "\n\n" + json.dumps(findings, ensure_ascii=False, indent=2),
                             structured={"findings": findings, "counts": counts})
     if name == "shipcheck_report":
+        if set(arguments) - {"findings"}:
+            return _text_result("unknown report argument", is_error=True)
         findings = arguments.get("findings")
         if not isinstance(findings, list) or not all(isinstance(f, dict) for f in findings):
             return _text_result("findings must be an array of objects", is_error=True)

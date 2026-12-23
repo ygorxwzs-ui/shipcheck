@@ -39,6 +39,9 @@ Falha: a resposta (ou o perfil relido) reflete o privilégio concedido.
 
 ## 4. Webhook forjado
 
+Este POST pode alterar o estado do aplicativo. Execute somente em ambiente isolado de teste,
+com contas e credenciais de pagamento de teste e autorização explícita.
+
 ```bash
 curl -s -X POST http://localhost:8080/api/webhooks/stripe \
   -H "Content-Type: application/json" \

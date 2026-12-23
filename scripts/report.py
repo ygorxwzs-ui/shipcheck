@@ -15,7 +15,7 @@ from collections import Counter
 
 def render(findings):
     crits = [f for f in findings if f["severity"] == "crit"]
-    verdict = "NO-SHIP" if crits else "SHIP (pendente de runtime)"
+    verdict = "NO-SHIP (sinais críticos a confirmar)" if crits else "AGUARDANDO VERIFICAÇÕES"
     lines = [
         f"# ShipCheck — relatório (rascunho do scanner)",
         f"**Veredito estático: {verdict}** · {len(findings)} sinal(is), {len(crits)} crítico(s)",
@@ -28,14 +28,15 @@ def render(findings):
     if not findings:
         lines.append("| — | — | — | Nenhum sinal estático. Runtime ainda não verificado. |")
     by_cat = Counter(f["category"] for f in findings)
-    static_cats = ["segredo", "http", "injeção", "webhook", "cors", "debug", "deploy", "deps"]
+    static_cats = ["segredo", "http", "injeção", "webhook", "cors", "debug", "deploy", "deps", "auth", "ssrf"]
     covered = [c for c in static_cats if by_cat.get(c)]
     clean = [c for c in static_cats if not by_cat.get(c)]
     lines += ["", "## Contagem por categoria",
               ", ".join(f"{k}: {v}" for k, v in sorted(by_cat.items())) or "—",
               "", "## Cobertura (coverage ledger)",
-              f"- Estático executado: categorias com sinais — {', '.join(covered) or 'nenhuma'};",
-              f"  sem sinais — {', '.join(clean)}.",
+              f"- Sinais recebidos no JSON: categorias com sinais — {', '.join(covered) or 'nenhuma'};",
+              f"  sem sinais registrados — {', '.join(clean)}.",
+              "- Este relatório não verifica quais arquivos ou regras foram efetivamente analisados.",
               "- Runtime NÃO executado por este relatório: RLS/regras (teste anon), IDOR entre contas,",
               "  escalação de privilégio, assinatura de webhook, rate limit real, headers ao vivo",
               "  — rode scripts/probes.py e scripts/live_check.py (refs/checklist.md) e anexe as evidências."]

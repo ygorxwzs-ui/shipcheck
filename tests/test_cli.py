@@ -170,6 +170,15 @@ class TestSummary(unittest.TestCase):
             self.assertIn("cannot read findings", result.stderr)
             self.assertNotIn("No critical or warning", result.stdout)
 
+    def test_malformed_finding_is_not_reported_as_clean(self):
+        for finding in (None, {}, {"severity": "typo"}):
+            with self.subTest(finding=finding):
+                result, summary, outputs = self.run_summary([finding], "--fail-on", "crit")
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("cannot read findings", result.stderr)
+                self.assertEqual(summary, "")
+                self.assertEqual(outputs, "")
+
 
 class TestMcpServer(unittest.TestCase):
     def call_server(self, messages, raw_lines=()):

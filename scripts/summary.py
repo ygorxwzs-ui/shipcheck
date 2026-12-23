@@ -135,6 +135,8 @@ def main(argv=None):
         findings = json.loads(raw)
         if not isinstance(findings, list):
             raise ValueError("findings JSON must be a list")
+        if any(not isinstance(f, dict) or f.get("severity") not in ORDER for f in findings):
+            raise ValueError("each finding must have a valid severity")
     except (OSError, ValueError) as exc:
         print(f"shipcheck: cannot read findings: {exc}", file=sys.stderr)
         return 2

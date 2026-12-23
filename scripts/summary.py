@@ -132,7 +132,7 @@ def main(argv=None):
 
     try:
         raw = sys.stdin.read() if a.findings == "-" else Path(a.findings).read_text(encoding="utf-8")
-        findings = json.loads(raw or "[]")
+        findings = json.loads(raw)
         if not isinstance(findings, list):
             raise ValueError("findings JSON must be a list")
     except (OSError, ValueError) as exc:

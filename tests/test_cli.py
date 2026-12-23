@@ -142,6 +142,18 @@ class TestSummary(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 2)
 
+    def test_empty_input_is_an_error_not_a_clean_scan(self):
+        with tempfile.TemporaryDirectory() as d:
+            findings_path = Path(d) / "empty.json"
+            findings_path.write_text("", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(SUMMARY), str(findings_path)],
+                capture_output=True, text=True, encoding="utf-8", env=BASE_ENV,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("cannot read findings", result.stderr)
+            self.assertNotIn("No critical or warning", result.stdout)
+
 
 class TestMcpServer(unittest.TestCase):
     def call_server(self, messages, raw_lines=()):

@@ -6,7 +6,7 @@
 [![GitHub forks](https://img.shields.io/github/forks/ygorxwzs-ui/shipcheck?style=flat&color=6366f1)](https://github.com/ygorxwzs-ui/shipcheck/forks)
 [![Last commit](https://img.shields.io/github/last-commit/ygorxwzs-ui/shipcheck?style=flat&color=10b981)](https://github.com/ygorxwzs-ui/shipcheck/commits/main/)
 [![Open issues](https://img.shields.io/github/issues/ygorxwzs-ui/shipcheck?style=flat&color=0ea5e9)](https://github.com/ygorxwzs-ui/shipcheck/issues)
-[![tests](https://github.com/ygorxwzs-ui/shipcheck/actions/workflows/test.yml/badge.svg)](https://github.com/ygorxwzs-ui/shipcheck/actions/workflows/test.yml)
+[![tests: run locally](https://img.shields.io/badge/tests-run%20locally-blue)](#running-tests)
 ![License MIT](https://img.shields.io/badge/license-MIT-a21336?style=flat)
 ![Agent Skills](https://img.shields.io/badge/Agent%20Skills-open%20standard-111111?style=flat)
 
@@ -261,6 +261,19 @@ use it, fork it, improve it.
 When contributing a scanner rule, add a positive fixture and a negative or ambiguous fixture
 in `tests/test_scan.py`; assert the rule ID and severity where applicable. Document the rule's
 limits and avoid including real secrets or user data. Keep network tests local and isolated.
+
+### Running tests
+
+From a checkout with Python 3.10 or newer:
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+The badge above is a link to these instructions, not a live pass/fail indicator.
+The GitHub Actions workflow remains available, but may not run while the account has a
+billing restriction. A local test result only describes the checkout and Python version
+on which it was run.
 
 ---
 

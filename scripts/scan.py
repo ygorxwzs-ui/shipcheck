@@ -242,6 +242,8 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true", help="Sai em JSON")
     ap.add_argument("--sarif", action="store_true", help="Sai em SARIF 2.1.0 (GitHub code scanning)")
     ap.add_argument("--strict", action="store_true", help="Exit 1 se houver achado")
+    ap.add_argument("--fail-on", choices=["info", "warn", "crit", "none"], default=None,
+                    help="Exit 1 se houver achado com severidade >= este nível (default: none)")
     ap.add_argument("--include-fixtures", action="store_true",
                     help="Inclui tests/ e examples/ do alvo (ex.: auditar examples/vulnerable-app)")
     ap.add_argument("--git-history", action="store_true",
@@ -263,6 +265,11 @@ def main(argv=None):
             print(f"{f['file']}:{f['line']} [{f['severity']}] ({f['category']}/{f['rule']}) {f['message']}")
         print(f"\n{len(findings)} sinal(is). Confirme cada um com o teste correspondente "
               f"em references/checklist.md antes de corrigir.")
+    if a.fail_on and a.fail_on != "none":
+        order = {"info": 1, "warn": 2, "crit": 3}
+        threshold = order[a.fail_on]
+        if any(order.get(f["severity"], 0) >= threshold for f in findings):
+            return 1
     return 1 if (a.strict and findings) else 0
 
 

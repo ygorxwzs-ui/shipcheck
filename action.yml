@@ -1,0 +1,65 @@
+name: ShipCheck static audit
+description: Read-only static scan for launch blockers in vibe-coded apps. Writes a job summary, optionally comments on the PR, and fails the job at the chosen severity.
+branding:
+  icon: shield
+  color: orange
+inputs:
+  path:
+    description: Path of the app/repo to audit (relative to the workspace)
+    required: false
+    default: .
+  fail-on:
+    description: "Lowest severity that fails the job: crit, warn, info or none"
+    required: false
+    default: crit
+  include-fixtures:
+    description: "Also scan the target's tests/ and examples/ folders"
+    required: false
+    default: "false"
+  git-history:
+    description: "Also scan git history diffs for secrets"
+    required: false
+    default: "false"
+  comment:
+    description: "Post the summary as a PR comment when running on a pull_request event (needs pull-requests write permission)"
+    required: false
+    default: "true"
+  github-token:
+    description: "Token used for the PR comment"
+    required: false
+    default: ${{ github.token }}
+outputs:
+  findings:
+    description: Total number of static signals
+    value: ${{ steps.summary.outputs.findings }}
+  critical:
+    description: Number of critical signals
+    value: ${{ steps.summary.outputs.critical }}
+  warnings:
+    description: Number of warning signals
+    value: ${{ steps.summary.outputs.warnings }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - id: summary
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_INCLUDE_FIXTURES: ${{ inputs.include-fixtures }}
+        INPUT_GIT_HISTORY: ${{ inputs.git-history }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        set -euo pipefail
+        flags=()
+        if [ "$INPUT_INCLUDE_FIXTURES" = "true" ]; then flags+=(--include-fixtures); fi
+        if [ "$INPUT_GIT_HISTORY" = "true" ]; then flags+=(--git-history); fi
+        out="${RUNNER_TEMP:-/tmp}/shipcheck-findings.json"
+        python "$GITHUB_ACTION_PATH/scripts/scan.py" "$INPUT_PATH" --json "${flags[@]}" > "$out"
+        comment_flag=()
+        if [ "$INPUT_COMMENT" = "true" ]; then comment_flag+=(--comment); fi
+        python "$GITHUB_ACTION_PATH/scripts/summary.py" "$out" --fail-on "$INPUT_FAIL_ON" "${comment_flag[@]}"

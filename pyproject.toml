@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shipcheck"
+version = "1.6.0"
+description = "Pre-launch static security triage for vibe-coded apps, with a CLI, MCP server and GitHub Action"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Ygor Barbosa" }]
+keywords = ["security", "static-analysis", "mcp", "github-action", "vibe-coding"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+]
+
+[project.scripts]
+shipcheck = "shipcheck_cli:main"
+
+[tool.setuptools]
+py-modules = ["shipcheck_cli"]
+packages = ["shipcheck"]
+
+[tool.setuptools.package-dir]
+shipcheck = "scripts"

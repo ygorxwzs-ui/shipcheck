@@ -82,6 +82,74 @@ $ python scripts/scan.py ./my-app
 Flags are prompts to verify, never verdicts. Suppress a justified line with a trailing
 `shipcheck:allow` comment.
 
+### 3. CLI, GitHub Action, and MCP server
+
+The same stdlib-only scanner also ships as an installable CLI, a GitHub Action, and a read-only MCP server.
+
+**CLI** (Python 3.10+, from a clone):
+
+```sh
+pip install .
+shipcheck path/to/your-app                       # same as: shipcheck scan path/to/your-app
+shipcheck scan path/to/your-app --json           # for automation
+shipcheck scan path/to/your-app --fail-on crit   # exit 1 only on critical findings: crit|warn|info|none
+shipcheck scan path/to/your-app --sarif > shipcheck.sarif
+shipcheck report findings.json                   # Markdown ship/no-ship draft
+```
+
+`shipcheck probes ...` and `shipcheck live <url>` wrap the runtime checks below and still require `--confirm-ownership`.
+`shipcheck mcp` starts the MCP server over stdio.
+
+**GitHub Action** - add `.github/workflows/shipcheck.yml`:
+
+```yaml
+name: shipcheck
+on: [pull_request]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ygorxwzs-ui/shipcheck@main
+        with:
+          fail-on: crit          # crit | warn | info | none
+          # include-fixtures: "true"
+          # git-history: "true"
+          # comment: "false"     # default "true": adds a PR comment on pull_request runs
+```
+
+The Action writes the job summary, exposes `findings`, `critical`, and `warnings` outputs, comments on the PR
+when a token can post, and fails the job when a finding meets `fail-on`. On fork PRs the automatic token is
+read-only, so set `comment: "false"` if you don't want the comment step to warn. Pin a release tag instead of
+`@main` for reproducible CI once a tag exists.
+
+Inputs: `path` (default `.`), `fail-on` (default `crit`), `include-fixtures`, `git-history`, `comment`
+(default `true`), `github-token`. Outputs: `findings`, `critical`, `warnings`.
+
+**MCP server** (stdio, newline-delimited JSON-RPC, read-only):
+
+```sh
+shipcheck mcp
+# or without installing: python scripts/mcp_server.py
+```
+
+```json
+{
+  "mcpServers": {
+    "shipcheck": { "command": "shipcheck", "args": ["mcp"] }
+  }
+}
+```
+
+- `shipcheck_scan` - `{"path": "C:/path/to/app", "includeFixtures": false, "gitHistory": false}` returns
+  findings plus severity counts. The path must exist on the machine running the server.
+- `shipcheck_report` - `{"findings": [...]}` returns the Markdown ship/no-ship draft and `hasCritical`.
+
+The server never writes files or makes network calls.
+
 ### Runtime probes (your own app, test accounts only)
 
 ```sh
@@ -98,7 +166,7 @@ python scripts/probes.py webhook-forge --url http://localhost:8080/api/webhooks/
 The CLI refuses to run without `--confirm-ownership`. Full recipes:
 [references/runtime-probes.md](references/runtime-probes.md).
 
-### 3. Give it a target
+### 4. Give it a target
 
 ```text
 Use shipcheck on this repo. It is mine. Read-only audit, test accounts A/B are in the notes.
@@ -128,8 +196,13 @@ Report format: [references/report-template.md](references/report-template.md)
 | [SKILL.md](SKILL.md) | Triggers, safety rules, workflow, verdict rules. |
 | [references/checklist.md](references/checklist.md) | The 15 launch-blocker checks with test recipes and fixes. |
 | [references/report-template.md](references/report-template.md) | Ship/no-ship report format + shareable summary. |
-| [scripts/scan.py](scripts/scan.py) | Stdlib-only static scanner (secrets, env, injection sinks, webhooks…). |
+| [scripts/scan.py](scripts/scan.py) | Stdlib-only static scanner (secrets, env, injection sinks, webhooks…), `--fail-on`/`--sarif`/`--json`. |
 | [scripts/report.py](scripts/report.py) | Turns scanner JSON into a ship/no-ship report draft. |
+| [shipcheck_cli.py](shipcheck_cli.py) | `shipcheck` CLI entry point (`scan`, `report`, `probes`, `live`, `mcp`). |
+| [pyproject.toml](pyproject.toml) | Package metadata; `pip install .` provides the `shipcheck` command. |
+| [action.yml](action.yml) | Composite GitHub Action: summary, PR comment, outputs, severity gate. |
+| [scripts/summary.py](scripts/summary.py) | CI gate + Markdown summary/PR comment helper used by the Action. |
+| [scripts/mcp_server.py](scripts/mcp_server.py) | Read-only MCP server over stdio (`shipcheck_scan`, `shipcheck_report`). |
 | [scripts/probes.py](scripts/probes.py) | Safe runtime probes (anon read, two-account IDOR, forged webhook) — ownership flag required. |
 | [scripts/live_check.py](scripts/live_check.py) | Black-box checks on the deployed app: headers, cookies, CORS, exposed `.env`/`.git`/debug. |
 | [templates/AGENTS.md](templates/AGENTS.md) | Prevention rules to copy into your project so the AI writes it safe from the start. |
@@ -137,6 +210,7 @@ Report format: [references/report-template.md](references/report-template.md)
 | [references/runtime-probes.md](references/runtime-probes.md) | Safe runtime probe recipes (anon DB read, two-account IDOR, forged webhook). |
 | [examples/vulnerable-app](examples/vulnerable-app/README.md) | Deliberately vulnerable sample app + expected findings. |
 | [tests/test_scan.py](tests/test_scan.py) | Scanner + report unit tests (`python -m unittest discover tests`). |
+| [tests/test_cli.py](tests/test_cli.py) | CLI, summary/Action helper, and MCP server tests. |
 | [SECURITY.md](SECURITY.md) | Trust model: what the scripts do, network behaviour, how to report a flaw. |
 | [docs/security-scan.md](docs/security-scan.md) | SkillSpector triage — why a security scanner flags this repo, group by group. |
 
@@ -150,6 +224,8 @@ Proposals, not shipped features:
 - [ ] Before/after public case studies with real (sanitized) audits
 
 ## Version
+
+**1.6.0 — 2026-12-23:** CI and agent distribution — installable `shipcheck` CLI (`scan`, `report`, `probes`, `live`, `mcp`), `--fail-on crit|warn|info|none` severity gate, composite GitHub Action (`action.yml`: job summary, PR comment, outputs, gate), read-only MCP stdio server (`scripts/mcp_server.py`: `shipcheck_scan`, `shipcheck_report`), and install/CLI/MCP tests.
 
 **1.5.0 — 2026-12-21:** missing-principle batch — SSRF egress, CSRF on cookie auth, weak password hashing, anti-slopsquatting (deps must be in the lockfile), fail-closed route inventory, git-history secret scan (`scan.py --git-history`), and independent second verification before a blocker carries the verdict.
 

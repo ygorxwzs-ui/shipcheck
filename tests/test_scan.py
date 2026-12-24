@@ -246,6 +246,45 @@ class TestProbes(unittest.TestCase):
 
 
 class TestV14(unittest.TestCase):
+    def test_live_strict_reports_partial_coverage_without_losing_findings(self):
+        from scripts import live_check as live
+        from unittest.mock import MagicMock
+        opener = MagicMock()
+
+        def response(body):
+            r = MagicMock(status=200)
+            r.__enter__.return_value = r
+            r.headers.get_all.return_value = []
+            r.read.side_effect = io.BytesIO(body).read
+            return r
+
+        opener.open.side_effect = [response(b"x" * 8000), TimeoutError(), response(b"x" * 8001)]
+        out = io.StringIO()
+        with patch.object(live.urllib.request, "build_opener", return_value=opener), \
+                patch.object(live, "PROBE_PATHS", ["/first", "/last"]), contextlib.redirect_stdout(out):
+            code = live.main(["https://example.invalid", "--confirm-ownership", "--strict", "--json"])
+        self.assertEqual(code, 2)
+        findings = json.loads(out.getvalue())
+        self.assertIn("missing-header", rules(findings))
+        coverage = [f for f in findings if f["category"] == "coverage"]
+        self.assertEqual([f["rule"] for f in coverage], ["request-failed", "response-truncated"])
+        self.assertIn("/first", coverage[0]["message"])
+        self.assertIn("/last", coverage[1]["message"])
+
+    def test_live_strict_distinguishes_info_warning_and_incomplete(self):
+        from scripts import live_check as live
+        headers = dict.fromkeys(("content-security-policy", "strict-transport-security",
+                                "x-content-type-options", "referrer-policy"), "present")
+        for status, expected in ((200, 0), (404, 0), (302, 2), (503, 2), (429, 2)):
+            with self.subTest(status=status), patch.object(live, "PROBE_PATHS", ["/actuator/health"]), \
+                    patch.object(live, "_get", side_effect=[(200, headers, [], "", False),
+                                                           (status, {}, [], "", False)]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(live.main(["https://example.invalid", "--confirm-ownership", "--strict"]), expected)
+        with patch.object(live, "PROBE_PATHS", []), patch.object(live, "_get", return_value=(200, {}, [], "", False)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(live.main(["https://example.invalid", "--confirm-ownership", "--strict"]), 1)
+
     def test_sarif_output_shape(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "a.ts"; p.write_text("const k='sk_live_abcdefgh12345678';", encoding="utf-8")

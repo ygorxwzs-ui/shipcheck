@@ -105,6 +105,9 @@ shipcheck report findings.json                   # Markdown ship/no-ship draft
 ```
 
 `shipcheck probes ...` and `shipcheck live <url>` wrap the runtime checks below and still require `--confirm-ownership`.
+`live --strict` exits 2 for incomplete coverage (including redirects, failed requests and
+responses truncated at 8,000 bytes), 1 for warnings or critical signals on a complete run,
+and 0 otherwise. An initial request failure exits 3. Check `coverage` entries in the output.
 `shipcheck mcp` starts the MCP server over stdio.
 
 If any scan target does not exist, the CLI exits with code 2 instead of reporting a clean scan.

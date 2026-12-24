@@ -223,10 +223,12 @@ def scan(root: Path, include_fixtures: bool = False):
 def scan_git_history(root: Path):
     """Segredos nos diffs do histórico (apagar o arquivo não apaga o vazamento)."""
     import subprocess
+    directory = root.is_dir()
     try:
         out = subprocess.run(
-            ["git", "log", "--all", "-U0", "--no-color", "-p", "--max-count=300"],
-            cwd=root if root.is_dir() else root.parent, capture_output=True, text=True, timeout=60, errors="replace")
+            ["git", "--literal-pathspecs", "log", "--all", "-U0", "--no-color", "-p", "--max-count=300",
+             "--", "." if directory else root.name],
+            cwd=root if directory else root.parent, capture_output=True, text=True, timeout=60, errors="replace")
     except (OSError, subprocess.SubprocessError) as exc:
         raise OSError(f"git history scan failed: {exc}") from exc
     if out.returncode != 0:

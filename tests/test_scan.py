@@ -396,6 +396,9 @@ class TestScanV5(unittest.TestCase):
             run("git", "config", "user.email", "t@t.t"); run("git", "config", "user.name", "t")
             Path(d, "cfg.py").write_text("admin_password = 'supersecret123'\neval(user_input)\n"
                                          "role = 'service_role'\n", encoding="utf-8")
+            Path(d, "app").mkdir()
+            other = Path(d, "app", "other.py")
+            other.write_text("print('ok')", encoding="utf-8")
             run("git", "add", "-A"); run("git", "commit", "-qm", "one")
             Path(d, "cfg.py").unlink()
             run("git", "add", "-A"); run("git", "commit", "-qm", "two")
@@ -403,6 +406,10 @@ class TestScanV5(unittest.TestCase):
                        capture_output=True, text=True)
             found = {f["rule"] for f in json.loads(r.stdout)}
             self.assertEqual(found, {"hardcoded-password"})
+            from scripts import scan
+            for target in (other, other.parent):
+                with self.subTest(target=target):
+                    self.assertEqual(scan.scan_git_history(target), [])
 
     def test_git_history_failure_is_not_clean(self):
         from scripts import scan

@@ -31,6 +31,35 @@ def rules(findings):
 
 
 class TestScan(unittest.TestCase):
+    def test_external_link_stops_scan_before_reading(self):
+        from scripts import scan, mcp_server
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "app"
+            root.mkdir()
+            outside = Path(d) / "outside.py"
+            outside.write_text("print(1)", encoding="utf-8")
+            link = root / "linked.py"
+            try:
+                link.symlink_to(outside)
+            except OSError as exc:
+                self.skipTest(f"symlink unavailable: {exc}")
+            with patch.object(Path, "read_text", side_effect=AssertionError("read outside root")):
+                for target in (root, link):
+                    with self.assertRaisesRegex(OSError, "link"):
+                        scan.scan(target)
+                    result = mcp_server.call_tool("shipcheck_scan", {"path": str(target)})
+                    self.assertTrue(result["isError"])
+
+    def test_excluded_directory_is_not_traversed(self):
+        from scripts import scan
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "node_modules").mkdir()
+            (root / "src.py").touch()
+            with patch.object(Path, "iterdir", autospec=True, side_effect=Path.iterdir) as walk:
+                self.assertEqual(list(scan.iter_files(root, False)), [root / "src.py"])
+                walk.assert_called_once_with(root)
+
     def test_detects_secret_in_client_code(self):
         out = scan_dir({"src/client.ts": "export const k = 'sk_live_abcdefgh12345678';"})
         self.assertIn("stripe-live-key", rules(out))

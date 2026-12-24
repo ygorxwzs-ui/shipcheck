@@ -111,6 +111,9 @@ and 0 otherwise. An initial request failure exits 3. Check `coverage` entries in
 `shipcheck mcp` starts the MCP server over stdio.
 
 If any scan target does not exist, the CLI exits with code 2 instead of reporting a clean scan.
+Select a real path as the target. Links outside the selected tree stop the scan;
+internal directory links are not traversed. Scan a stable checkout, since files can
+change between enumeration and reading.
 
 **GitHub Action** - add `.github/workflows/shipcheck.yml`:
 

@@ -14,6 +14,7 @@ para incluí-las (útil ao auditar o app de exemplo deste repo).
 import argparse
 import json
 import re
+import stat
 import sys
 from pathlib import Path
 
@@ -72,17 +73,40 @@ PUBLIC_SECRET_NAME = re.compile(r"(NEXT_PUBLIC_|VITE_|PUBLIC_)[A-Z0-9_]*(SECRET|
 
 
 def iter_files(root: Path, include_fixtures: bool):
+    if _is_link(root.lstat()):
+        raise OSError(f"target is a link; select the resolved path explicitly: {root}")
     if root.is_file():
         yield root
         return
-    for p in sorted(root.rglob("*")):
-        rel_parts = p.relative_to(root).parts
-        if any(part in SKIP_DIRS or part.startswith(".venv") for part in rel_parts):
-            continue
-        if not include_fixtures and rel_parts and rel_parts[0] in ("tests", "examples", "test", "__tests__"):
-            continue
-        if p.is_file():
-            yield p
+    boundary = root.resolve(strict=True)
+    pending = [root]
+    while pending:
+        directory = pending.pop()
+        for p in sorted(directory.iterdir()):
+            if p.name in SKIP_DIRS or p.name.startswith(".venv"):
+                continue
+            if directory == root and not include_fixtures and p.name in ("tests", "examples", "test", "__tests__"):
+                continue
+            entry = p.lstat()
+            if _is_link(entry):
+                try:
+                    target = p.resolve(strict=True)
+                except RuntimeError as exc:
+                    raise OSError(f"cyclic link: {p}") from exc
+                if not target.is_relative_to(boundary):
+                    raise OSError(f"link outside scan root: {p}")
+                if target.is_file():
+                    yield p
+            elif stat.S_ISDIR(entry.st_mode):
+                pending.append(p)
+            elif stat.S_ISREG(entry.st_mode):
+                yield p
+
+
+def _is_link(entry):
+    return stat.S_ISLNK(entry.st_mode) or (
+        getattr(entry, "st_reparse_tag", None) == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
+    )
 
 
 def scan(root: Path, include_fixtures: bool = False):

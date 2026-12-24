@@ -171,7 +171,7 @@ class TestSummary(unittest.TestCase):
             self.assertNotIn("No critical or warning", result.stdout)
 
     def test_malformed_finding_is_not_reported_as_clean(self):
-        for finding in (None, {}, {"severity": "typo"}):
+        for finding in (None, {}, {"severity": "typo"}, {"severity": []}, {"severity": {}}):
             with self.subTest(finding=finding):
                 result, summary, outputs = self.run_summary([finding], "--fail-on", "crit")
                 self.assertEqual(result.returncode, 2)

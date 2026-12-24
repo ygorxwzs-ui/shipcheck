@@ -15,7 +15,11 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-ORDER = {"info": 1, "warn": 2, "crit": 3}
+if __package__:
+    from .findings import ORDER, validate_findings
+else:
+    from findings import ORDER, validate_findings
+
 COMMENT_MARKER = "<!-- shipcheck-action -->"
 MAX_TABLE_ROWS = 50
 MAX_COMMENT_CHARS = 60000
@@ -133,8 +137,7 @@ def main(argv=None):
     try:
         raw = sys.stdin.read() if a.findings == "-" else Path(a.findings).read_text(encoding="utf-8")
         findings = json.loads(raw)
-        if not isinstance(findings, list):
-            raise ValueError("findings JSON must be a list")
+        validate_findings(findings)
     except (OSError, ValueError) as exc:
         print(f"shipcheck: cannot read findings: {exc}", file=sys.stderr)
         return 2

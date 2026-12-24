@@ -31,6 +31,35 @@ def rules(findings):
 
 
 class TestScan(unittest.TestCase):
+    def test_external_link_stops_scan_before_reading(self):
+        from scripts import scan, mcp_server
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "app"
+            root.mkdir()
+            outside = Path(d) / "outside.py"
+            outside.write_text("print(1)", encoding="utf-8")
+            link = root / "linked.py"
+            try:
+                link.symlink_to(outside)
+            except OSError as exc:
+                self.skipTest(f"symlink unavailable: {exc}")
+            with patch.object(Path, "read_text", side_effect=AssertionError("read outside root")):
+                for target in (root, link):
+                    with self.assertRaisesRegex(OSError, "link"):
+                        scan.scan(target)
+                    result = mcp_server.call_tool("shipcheck_scan", {"path": str(target)})
+                    self.assertTrue(result["isError"])
+
+    def test_excluded_directory_is_not_traversed(self):
+        from scripts import scan
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "node_modules").mkdir()
+            (root / "src.py").touch()
+            with patch.object(Path, "iterdir", autospec=True, side_effect=Path.iterdir) as walk:
+                self.assertEqual(list(scan.iter_files(root, False)), [root / "src.py"])
+                walk.assert_called_once_with(root)
+
     def test_detects_secret_in_client_code(self):
         out = scan_dir({"src/client.ts": "export const k = 'sk_live_abcdefgh12345678';"})
         self.assertIn("stripe-live-key", rules(out))
@@ -246,6 +275,69 @@ class TestProbes(unittest.TestCase):
 
 
 class TestV14(unittest.TestCase):
+    def test_sarif_locations_are_relative_encoded_and_honest(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / ".git").mkdir()
+            src = root / "src"
+            src.mkdir()
+            (src / "a #%.ts").write_text("\nconst k='sk_live_abcdefgh12345678';", encoding="utf-8")
+            (src / ".env").touch()
+            result = subprocess.run([sys.executable, str(SCRIPT), str(src), "--sarif"],
+                                    capture_output=True, text=True, check=True)
+            self.assertNotIn(root.name, result.stdout)
+            locations = {r["ruleId"]: r["locations"][0]["physicalLocation"]
+                         for r in json.loads(result.stdout)["runs"][0]["results"]}
+            self.assertEqual(locations["stripe-live-key"]["artifactLocation"]["uri"], "src/a%20%23%25.ts")
+            self.assertEqual(locations["stripe-live-key"]["region"]["startLine"], 2)
+            self.assertEqual(locations["env-committed"], {"artifactLocation": {"uri": "src/.env"}})
+
+    def test_sarif_history_does_not_invent_a_file(self):
+        from scripts import scan
+        finding = {"file": "git-history", "line": 0, "severity": "crit",
+                   "category": "segredo", "rule": "private-key", "message": "history"}
+        result = scan.to_sarif([finding])["runs"][0]["results"][0]
+        self.assertNotIn("locations", result)
+
+    def test_live_strict_reports_partial_coverage_without_losing_findings(self):
+        from scripts import live_check as live
+        from unittest.mock import MagicMock
+        opener = MagicMock()
+
+        def response(body):
+            r = MagicMock(status=200)
+            r.__enter__.return_value = r
+            r.headers.get_all.return_value = []
+            r.read.side_effect = io.BytesIO(body).read
+            return r
+
+        opener.open.side_effect = [response(b"x" * 8000), TimeoutError(), response(b"x" * 8001)]
+        out = io.StringIO()
+        with patch.object(live.urllib.request, "build_opener", return_value=opener), \
+                patch.object(live, "PROBE_PATHS", ["/first", "/last"]), contextlib.redirect_stdout(out):
+            code = live.main(["https://example.invalid", "--confirm-ownership", "--strict", "--json"])
+        self.assertEqual(code, 2)
+        findings = json.loads(out.getvalue())
+        self.assertIn("missing-header", rules(findings))
+        coverage = [f for f in findings if f["category"] == "coverage"]
+        self.assertEqual([f["rule"] for f in coverage], ["request-failed", "response-truncated"])
+        self.assertIn("/first", coverage[0]["message"])
+        self.assertIn("/last", coverage[1]["message"])
+
+    def test_live_strict_distinguishes_info_warning_and_incomplete(self):
+        from scripts import live_check as live
+        headers = dict.fromkeys(("content-security-policy", "strict-transport-security",
+                                "x-content-type-options", "referrer-policy"), "present")
+        for status, expected in ((200, 0), (404, 0), (302, 2), (503, 2), (429, 2)):
+            with self.subTest(status=status), patch.object(live, "PROBE_PATHS", ["/actuator/health"]), \
+                    patch.object(live, "_get", side_effect=[(200, headers, [], "", False),
+                                                           (status, {}, [], "", False)]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(live.main(["https://example.invalid", "--confirm-ownership", "--strict"]), expected)
+        with patch.object(live, "PROBE_PATHS", []), patch.object(live, "_get", return_value=(200, {}, [], "", False)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(live.main(["https://example.invalid", "--confirm-ownership", "--strict"]), 1)
+
     def test_sarif_output_shape(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "a.ts"; p.write_text("const k='sk_live_abcdefgh12345678';", encoding="utf-8")
@@ -285,6 +377,45 @@ class TestV14(unittest.TestCase):
 
 
 class TestScanV5(unittest.TestCase):
+    def test_lockfiles_do_not_cross_projects(self):
+        out = scan_dir({
+            "package.json": '{"dependencies":{"react":"1"}}',
+            "package-lock.json": '{"packages":{}}',
+            "api/package.json": '{"dependencies":{"vue":"1"}}',
+            "api/package-lock.json": '{"packages":{"node_modules/react":{}}}',
+            "tools/package.json": '{}',
+        })
+        missing = [Path(f["file"]).parent.name for f in out if f["rule"] == "dep-not-in-lockfile"]
+        self.assertEqual(len(missing), 2)
+        self.assertIn("api", missing)
+        self.assertIn("lockfile-unverified", rules(out))
+
+    def test_workspace_dependencies_use_their_own_importer(self):
+        out = scan_dir({
+            "package.json": '{"workspaces":["apps/*"]}',
+            "apps/a/package.json": '{"dependencies":{"react":"1","vue":"1"}}',
+            "package-lock.json": json.dumps({"packages": {
+                "": {}, "apps/a": {"dependencies": {"vue": "1"}},
+                "apps/b": {"dependencies": {"react": "1"}}, "node_modules/react": {}, "node_modules/vue": {},
+            }}),
+        })
+        mismatch = [f for f in out if f["rule"] == "dep-not-in-lockfile"]
+        self.assertEqual(len(mismatch), 1)
+        self.assertIn("'react'", mismatch[0]["message"])
+        self.assertNotIn("lockfile-missing", rules(out))
+
+    def test_unverified_lockfiles_are_explicit(self):
+        for files in ({"package-lock.json": "invalid"}, {"yarn.lock": "", "pnpm-lock.yaml": ""},
+                      {"package-lock.json": "[]"}, {"package-lock.json": '{"packages":null}'}):
+            with self.subTest(files=files):
+                out = scan_dir({"package.json": '{"dependencies":{"a":"1"}}', **files})
+                self.assertIn("lockfile-unverified", rules(out))
+                self.assertNotIn("dep-not-in-lockfile", rules(out))
+
+    def test_child_lockfile_does_not_cover_parent(self):
+        out = scan_dir({"package.json": "{}", "app/package-lock.json": "{}"})
+        self.assertIn("lockfile-missing", rules(out))
+
     def test_ssrf_sink_and_weak_hashing(self):
         out = scan_dir({"src/a.py": "import requests, hashlib\nrequests.get(f'https://x/{url}')\nh = hashlib.md5(password.encode()).hexdigest()"})
         found = rules(out)
@@ -326,14 +457,22 @@ class TestScanV5(unittest.TestCase):
             run = lambda *a: sp.run(a, cwd=d, capture_output=True, text=True, check=True)
             run("git", "init", "-q")
             run("git", "config", "user.email", "t@t.t"); run("git", "config", "user.name", "t")
-            Path(d, "cfg.py").write_text("admin_password = 'supersecret123'\n", encoding="utf-8")
+            Path(d, "cfg.py").write_text("admin_password = 'supersecret123'\neval(user_input)\n"
+                                         "role = 'service_role'\n", encoding="utf-8")
+            Path(d, "app").mkdir()
+            other = Path(d, "app", "other.py")
+            other.write_text("print('ok')", encoding="utf-8")
             run("git", "add", "-A"); run("git", "commit", "-qm", "one")
             Path(d, "cfg.py").unlink()
             run("git", "add", "-A"); run("git", "commit", "-qm", "two")
             r = sp.run([sys.executable, str(SCRIPT), d, "--git-history", "--json"],
                        capture_output=True, text=True)
             found = {f["rule"] for f in json.loads(r.stdout)}
-            self.assertIn("hardcoded-password", found)
+            self.assertEqual(found, {"hardcoded-password"})
+            from scripts import scan
+            for target in (other, other.parent):
+                with self.subTest(target=target):
+                    self.assertEqual(scan.scan_git_history(target), [])
 
     def test_git_history_failure_is_not_clean(self):
         from scripts import scan

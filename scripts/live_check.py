@@ -13,6 +13,9 @@ import re
 import sys
 import urllib.error
 import urllib.request
+from http.client import HTTPException
+
+BODY_LIMIT = 8000
 
 PROBE_PATHS = ["/.env", "/.git/config", "/debug", "/actuator/health", "/swagger-ui.html", "/api/docs"]  # shipcheck:allow (paths sondados)
 
@@ -72,20 +75,20 @@ def _get(url, headers=None, method="GET"):
                                  headers={"User-Agent": "ShipCheck/1.0 (+auditoria autorizada)", **(headers or {})})
     try:
         with urllib.request.build_opener(_NoRedirect()).open(req, timeout=12) as r:
-            return r.status, dict((k.lower(), v) for k, v in r.headers.items()), r.headers.get_all("Set-Cookie") or [], r.read(8000).decode("utf-8", "ignore")
+            data = r.read(BODY_LIMIT + 1)
+            headers = {k.lower(): v for k, v in r.headers.items()}
+            return (r.status, headers, r.headers.get_all("Set-Cookie") or [],
+                    data[:BODY_LIMIT].decode("utf-8", "ignore"), len(data) > BODY_LIMIT)
     except urllib.error.HTTPError as e:
         with e:
-            return e.code, dict((k.lower(), v) for k, v in e.headers.items()), e.headers.get_all("Set-Cookie") or [], ""
-    except urllib.error.URLError as e:
-        print(f"ERRO DE REDE em {url}: {e.reason}", file=sys.stderr)
-        raise SystemExit(3)
+            return e.code, {k.lower(): v for k, v in e.headers.items()}, e.headers.get_all("Set-Cookie") or [], "", False
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="ShipCheck live: headers, exposição e CORS do app publicado.")
     ap.add_argument("url")
     ap.add_argument("--json", action="store_true")
-    ap.add_argument("--strict", action="store_true", help="Exit 1 se houver crit/warn")
+    ap.add_argument("--strict", action="store_true", help="Exit 1 para crit/warn; 2 para análise incompleta")
     ap.add_argument("--confirm-ownership", action="store_true",
                     help="Obrigatório: declara que o app é seu ou você tem autorização escrita para testar")
     a = ap.parse_args(argv)
@@ -96,10 +99,22 @@ def main(argv=None):
     is_https = base.startswith("https://")
     findings = []
 
-    status, headers, cookies, body = _get(base + "/")
+    def incomplete(rule, path, reason):
+        findings.append({"severity": "info", "category": "coverage", "rule": rule,
+                         "message": f"{path}: {reason}"})
+
+    try:
+        status, headers, cookies, body, truncated = _get(base + "/")
+    except (OSError, HTTPException, ValueError) as exc:
+        print(f"shipcheck: falha na requisição inicial: {exc}", file=sys.stderr)
+        return 3
     if 300 <= status < 400:
         print("shipcheck: URL redirecionou; destino não verificado, informe a URL final autorizada", file=sys.stderr)
         return 2
+    if status != 200:
+        incomplete("request-failed", "/", f"página inicial não verificada (HTTP {status})")
+    if truncated:
+        incomplete("response-truncated", "/", f"resposta truncada em {BODY_LIMIT} bytes")
     for msg in classify_headers(headers, is_https):
         findings.append({"severity": "warn", "category": "headers", "rule": "missing-header", "message": msg})
     for msg in classify_cookies(cookies, is_https):
@@ -116,9 +131,14 @@ def main(argv=None):
 
     for path in PROBE_PATHS:
         try:
-            st, _h, _c, b = _get(base + path)
-        except SystemExit:
+            st, _h, _c, b, truncated = _get(base + path)
+        except (OSError, HTTPException, ValueError) as exc:
+            incomplete("request-failed", path, f"requisição falhou ({type(exc).__name__})")
             continue
+        if truncated:
+            incomplete("response-truncated", path, f"resposta truncada em {BODY_LIMIT} bytes")
+        if st >= 500 or st in (206, 408, 429):
+            incomplete("request-failed", path, f"não verificado (HTTP {st})")
         hit = classify_exposure(path, st, b)
         if hit:
             sev, cat, rule, msg = hit
@@ -131,7 +151,9 @@ def main(argv=None):
             print(f"[{f['severity']}] ({f['category']}/{f['rule']}) {f['message']}")
         print(f"\n{len(findings)} sinal(is) ao vivo. Confirme com o contexto (templates/CDN mudam headers) "
               f"antes de corrigir; runtime de authz/DB continua em scripts/probes.py.")
-    return 1 if (a.strict and findings) else 0
+    if a.strict and any(f["category"] == "coverage" for f in findings):
+        return 2
+    return 1 if a.strict and any(f["severity"] in ("crit", "warn") for f in findings) else 0
 
 
 if __name__ == "__main__":

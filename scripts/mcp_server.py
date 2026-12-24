@@ -112,11 +112,9 @@ def call_tool(name, arguments):
         if set(arguments) - {"findings"}:
             return _text_result("unknown report argument", is_error=True)
         findings = arguments.get("findings")
-        if not isinstance(findings, list) or not all(isinstance(f, dict) for f in findings):
-            return _text_result("findings must be an array of objects", is_error=True)
         try:
             markdown, has_crit = report_mod.render(findings)
-        except (KeyError, TypeError) as exc:
+        except ValueError as exc:
             return _text_result(f"invalid findings: {exc}", is_error=True)
         return _text_result(markdown, structured={"markdown": markdown, "hasCritical": has_crit})
     return _text_result(f"unknown tool: {name}", is_error=True)

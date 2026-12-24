@@ -14,8 +14,10 @@ para incluí-las (útil ao auditar o app de exemplo deste repo).
 import argparse
 import json
 import re
+import stat
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 SKIP_DIRS = {"node_modules", ".git", "dist", "build", "target", "__pycache__", ".next"}
 CODE_EXTS = {".ts", ".tsx", ".js", ".jsx", ".py", ".java", ".php", ".rb", ".go", ".cs", ".vue", ".svelte", ".html"}
@@ -72,17 +74,113 @@ PUBLIC_SECRET_NAME = re.compile(r"(NEXT_PUBLIC_|VITE_|PUBLIC_)[A-Z0-9_]*(SECRET|
 
 
 def iter_files(root: Path, include_fixtures: bool):
+    if _is_link(root.lstat()):
+        raise OSError(f"target is a link; select the resolved path explicitly: {root}")
     if root.is_file():
         yield root
         return
-    for p in sorted(root.rglob("*")):
-        rel_parts = p.relative_to(root).parts
-        if any(part in SKIP_DIRS or part.startswith(".venv") for part in rel_parts):
+    boundary = root.resolve(strict=True)
+    pending = [root]
+    while pending:
+        directory = pending.pop()
+        for p in sorted(directory.iterdir()):
+            if p.name in SKIP_DIRS or p.name.startswith(".venv"):
+                continue
+            if directory == root and not include_fixtures and p.name in ("tests", "examples", "test", "__tests__"):
+                continue
+            entry = p.lstat()
+            if _is_link(entry):
+                try:
+                    target = p.resolve(strict=True)
+                except RuntimeError as exc:
+                    raise OSError(f"cyclic link: {p}") from exc
+                if not target.is_relative_to(boundary):
+                    raise OSError(f"link outside scan root: {p}")
+                if target.is_file():
+                    yield p
+            elif stat.S_ISDIR(entry.st_mode):
+                pending.append(p)
+            elif stat.S_ISREG(entry.st_mode):
+                yield p
+
+
+def _is_link(entry):
+    return stat.S_ISLNK(entry.st_mode) or (
+        getattr(entry, "st_reparse_tag", None) == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
+    )
+
+
+def _dependency_names(manifest):
+    if not isinstance(manifest, dict):
+        raise ValueError("manifesto inválido")
+    names = set()
+    for field in ("dependencies", "devDependencies"):
+        group = manifest.get(field, {})
+        if not isinstance(group, dict):
+            raise ValueError(f"{field} inválido")
+        names.update(group)
+    return names
+
+
+def _locked_names(lock, content, manifest, declared):
+    if lock.name != "package-lock.json":
+        if lock.parent != manifest.parent or not content.strip():
+            raise ValueError("lockfile compartilhado ou vazio")
+        # Yarn and pnpm: name presence only, not version or importer resolution.
+        return {dep for dep in declared if re.search(
+            r"(?<![\w.@/-])" + re.escape(dep) + r"(?![\w./-])", content)}
+    if not isinstance(content, dict):
+        raise ValueError("package-lock inválido")
+    packages = content.get("packages")
+    if isinstance(packages, dict):
+        key = manifest.parent.relative_to(lock.parent).as_posix() if manifest.parent != lock.parent else ""
+        if key in packages:
+            return _dependency_names(packages[key])
+        if not key:
+            return {dep for dep in declared if f"node_modules/{dep}" in packages}
+    elif "packages" not in content and lock.parent == manifest.parent and isinstance(content.get("dependencies"), dict):
+        return set(content["dependencies"])
+    raise ValueError("formato ou workspace não identificado")
+
+
+def _js_findings(files):
+    locks = {}
+    cache = {}
+    for path in files:
+        if path.name in ("package-lock.json", "yarn.lock", "pnpm-lock.yaml"):
+            locks.setdefault(path.parent, []).append(path)
+    for path in files:
+        if path.name != "package.json":
             continue
-        if not include_fixtures and rel_parts and rel_parts[0] in ("tests", "examples", "test", "__tests__"):
+        base = {"file": str(path), "line": 0, "category": "deps", "severity": "warn"}
+        try:
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            declared = _dependency_names(manifest)
+            scripts = manifest.get("scripts", {})
+            if not isinstance(scripts, dict):
+                raise ValueError("scripts inválidos")
+            risky = [k for k in ("preinstall", "postinstall") if k in scripts]
+            if risky:
+                yield {**base, "rule": "install-scripts", "severity": "info",
+                       "message": f"Scripts de install ({', '.join(risky)}): revise antes de executar."}
+            candidates = next((locks[p] for p in path.parents if p in locks), [])
+            if not candidates:
+                yield {**base, "rule": "lockfile-missing", "message": "Nenhum lockfile JS encontrado para este manifesto."}
+                continue
+            if len(candidates) != 1:
+                raise ValueError("múltiplos lockfiles na mesma pasta")
+            lock = candidates[0]
+            if lock not in cache:
+                raw = lock.read_text(encoding="utf-8")
+                cache[lock] = json.loads(raw) if lock.name == "package-lock.json" else raw
+            locked = _locked_names(lock, cache[lock], path, declared)
+        except ValueError as exc:
+            yield {**base, "rule": "lockfile-unverified", "category": "coverage", "severity": "info",
+                   "message": f"Comparação de dependências não verificada: {exc}."}
             continue
-        if p.is_file():
-            yield p
+        for dep in sorted(declared - locked):
+            yield {**base, "rule": "dep-not-in-lockfile",
+                   "message": f"Dependência '{dep}' ausente do lockfile aplicável: confira o nome e atualize o lockfile."}
 
 
 def scan(root: Path, include_fixtures: bool = False):
@@ -155,43 +253,12 @@ def scan(root: Path, include_fixtures: bool = False):
             findings.append({"file": str(root), "line": 0, "category": "deploy", "rule": "env-example-missing",
                              "severity": "warn",
                              "message": f"O código lê {len(env_refs)} env vars e não há .env.example: {', '.join(sorted(env_refs)[:8])}…"})
-    js_manifest_without_lock = "package.json" in names and not names.intersection(
-        {"package-lock.json", "yarn.lock", "pnpm-lock.yaml"}
-    )
-    if js_manifest_without_lock or (
-        names & {"pyproject.toml", "requirements.txt", "pom.xml", "Gemfile", "go.mod"} and not has_lockfile
-    ):
+    if names & {"pyproject.toml", "requirements.txt", "pom.xml", "Gemfile", "go.mod"} and not has_lockfile:
         findings.append({"file": str(root), "line": 0, "category": "deps", "rule": "lockfile-missing",
                          "severity": "warn",
                          "message": "Manifesto de dependências sem lockfile: build não reproduzível (fresh-clone pode divergir)."})
 
-    # anti-slopsquatting: dependência declarada que NÃO está no lockfile (nome alucinado commonly)
-    js_lockfiles = [f for f in files if f.name in ("package-lock.json", "yarn.lock", "pnpm-lock.yaml")]
-    if js_lockfiles:
-        lock_text = ""
-        for f in js_lockfiles:
-            try:
-                lock_text += f.read_text(encoding="utf-8", errors="replace")
-            except OSError as exc:
-                raise OSError(f"could not read lockfile {f}: {exc}") from exc
-        for f in files:
-            if f.name == "package.json" and f.parent == root:
-                try:
-                    manifest = json.loads(f.read_text(encoding="utf-8", errors="replace"))
-                except (OSError, ValueError):
-                    continue
-                declared = set(manifest.get("dependencies", {})) | set(manifest.get("devDependencies", {}))
-                for dep in sorted(declared):
-                    if not re.search(r"(?<![\w.@-])" + re.escape(dep) + r"(?![\w.@/-])", lock_text):
-                        findings.append({"file": str(f), "line": 0, "category": "deps", "rule": "dep-not-in-lockfile",
-                                         "severity": "warn",
-                                         "message": f"Dependência '{dep}' declarada mas ausente do lockfile: verifique se o pacote existe (risco de slopsquatting) e rode o install que atualiza o lock."})
-                scripts = manifest.get("scripts", {})
-                risky = [k for k in ("preinstall", "postinstall") if k in scripts]
-                if risky:
-                    findings.append({"file": str(f), "line": 0, "category": "deps", "rule": "install-scripts",
-                                     "severity": "info",
-                                     "message": f"Scripts de install ({', '.join(risky)}): revise o que executam antes de confiar no pacote."})
+    findings.extend(_js_findings(files))
     findings.sort(key=lambda x: (x["file"], x["line"], x["rule"]))
     return findings
 
@@ -199,16 +266,19 @@ def scan(root: Path, include_fixtures: bool = False):
 def scan_git_history(root: Path):
     """Segredos nos diffs do histórico (apagar o arquivo não apaga o vazamento)."""
     import subprocess
+    directory = root.is_dir()
     try:
         out = subprocess.run(
-            ["git", "log", "--all", "-U0", "--no-color", "-p", "--max-count=300"],
-            cwd=root if root.is_dir() else root.parent, capture_output=True, text=True, timeout=60, errors="replace")
+            ["git", "--literal-pathspecs", "log", "--all", "-U0", "--no-color", "-p", "--max-count=300",
+             "--", "." if directory else root.name],
+            cwd=root if directory else root.parent, capture_output=True, text=True, timeout=60, errors="replace")
     except (OSError, subprocess.SubprocessError) as exc:
         raise OSError(f"git history scan failed: {exc}") from exc
     if out.returncode != 0:
         raise OSError("git history scan failed; verify the target is a Git repository with commits")
     findings, seen = [], set()
-    secret_rules = [(r, rx) for (_c, r, sev, rx, _m) in RULES if sev == "crit"]
+    credential_rules = {"stripe-live-key", "aws-key", "github-token", "private-key", "hardcoded-password"}
+    secret_rules = [(r, rx) for _, r, _, rx, _ in RULES if r in credential_rules]
     for line in out.stdout.splitlines():
         if not line.startswith("+") or line.startswith("+++"):
             continue
@@ -217,11 +287,16 @@ def scan_git_history(root: Path):
                 seen.add(rule)
                 findings.append({"file": "git-history", "line": 0, "category": "segredo", "rule": rule,
                                  "severity": "crit",
-                                 "message": f"Padrão '{rule}' apareceu num diff do histórico git: rotacione o segredo — apagar o arquivo não revoga o vazamento."})
+                                  "message": f"Padrão '{rule}' no histórico git: confirme se a credencial é real e, se for, rotacione-a."})
     return findings
 
 
-def to_sarif(findings):
+def _sarif_root(target):
+    directory = (target if target.is_dir() else target.parent).resolve()
+    return next((p for p in (directory, *directory.parents) if (p / ".git").exists()), directory)
+
+
+def to_sarif(findings, root=None):
     rules, seen = [], {}
     for f in findings:
         if f["rule"] not in seen:
@@ -230,13 +305,20 @@ def to_sarif(findings):
                           "shortDescription": {"text": f"{f['category']}/{f['rule']}"},
                           "fullDescription": {"text": f["message"]}})
     level = {"crit": "error", "warn": "warning", "info": "note"}
-    results = [{
-        "ruleId": f["rule"], "level": level.get(f["severity"], "warning"),
-        "message": {"text": f["message"]},
-        "locations": [{"physicalLocation": {
-            "artifactLocation": {"uri": f["file"].replace("\\", "/")},
-            "region": {"startLine": max(1, f["line"])}}}],
-    } for f in findings]
+    results = []
+    root = root or Path.cwd()
+    for f in findings:
+        result = {"ruleId": f["rule"], "level": level[f["severity"]], "message": {"text": f["message"]}}
+        results.append(result)
+        if f["file"] == "git-history":
+            continue
+        path = Path(f["file"]).resolve()
+        if path == root or path.is_dir() or not path.is_relative_to(root):
+            continue
+        location = {"artifactLocation": {"uri": quote(path.relative_to(root).as_posix())}}
+        if f["line"] > 0:
+            location["region"] = {"startLine": f["line"]}
+        result["locations"] = [{"physicalLocation": location}]
     return {"$schema": "https://json.schemastore.org/sarif-2.1.0.json", "version": "2.1.0",
             "runs": [{"tool": {"driver": {"name": "shipcheck-scan", "rules": rules}}, "results": results}]}
 
@@ -260,7 +342,9 @@ def main(argv=None):
             ap.error(f"path does not exist: {target}")
 
     findings = []
+    sarif_groups = {}
     for t in a.targets:
+        start = len(findings)
         try:
             findings += scan(Path(t), include_fixtures=a.include_fixtures)
         except OSError as exc:
@@ -273,9 +357,14 @@ def main(argv=None):
                 print(f"shipcheck: {exc}", file=sys.stderr)
                 return 2
             print("shipcheck: git history scan is limited to 300 commits available locally", file=sys.stderr)
+        if a.sarif:
+            sarif_groups.setdefault(_sarif_root(Path(t)), []).extend(findings[start:])
 
     if a.sarif:
-        print(json.dumps(to_sarif(findings), ensure_ascii=False, indent=2))
+        reports = [to_sarif(group, root) for root, group in sarif_groups.items()]
+        report = reports[0]
+        report["runs"] = [item["runs"][0] for item in reports]
+        print(json.dumps(report, ensure_ascii=False, indent=2))
     elif a.json:
         print(json.dumps(findings, ensure_ascii=False, indent=2))
     else:

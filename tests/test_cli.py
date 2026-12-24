@@ -100,6 +100,24 @@ class TestCli(unittest.TestCase):
 
 
 class TestSummary(unittest.TestCase):
+    def test_invalid_findings_rejected_by_all_consumers(self):
+        from scripts import mcp_server
+        valid = {"file": "app.ts", "line": 0, "category": "deps", "rule": "test",
+                 "severity": "warn", "message": "check"}
+        for change in ({"severity": "typo"}, {"line": True}, {"line": -1}, {"file": " "},
+                       {"category": []}, {"message": None}, {"rule": ""}):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as d:
+                findings = [valid, {**valid, **change}]
+                path = Path(d) / "findings.json"
+                path.write_text(json.dumps(findings), encoding="utf-8")
+                report = run_cli("report", str(path))
+                summary, markdown, outputs = self.run_summary(findings)
+                mcp = mcp_server.call_tool("shipcheck_report", {"findings": findings})
+                self.assertEqual((report.returncode, summary.returncode), (2, 2))
+                self.assertEqual((report.stdout, markdown, outputs), ("", "", ""))
+                self.assertTrue(mcp["isError"])
+                self.assertIn("finding 2", mcp["content"][0]["text"])
+
     def run_summary(self, findings, *flags):
         with tempfile.TemporaryDirectory() as d:
             findings_path = Path(d) / "findings.json"
@@ -169,6 +187,15 @@ class TestSummary(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertIn("cannot read findings", result.stderr)
             self.assertNotIn("No critical or warning", result.stdout)
+
+    def test_malformed_finding_is_not_reported_as_clean(self):
+        for finding in (None, {}, {"severity": "typo"}, {"severity": []}, {"severity": {}}):
+            with self.subTest(finding=finding):
+                result, summary, outputs = self.run_summary([finding], "--fail-on", "crit")
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("cannot read findings", result.stderr)
+                self.assertEqual(summary, "")
+                self.assertEqual(outputs, "")
 
 
 class TestMcpServer(unittest.TestCase):

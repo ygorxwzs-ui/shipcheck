@@ -377,6 +377,45 @@ class TestV14(unittest.TestCase):
 
 
 class TestScanV5(unittest.TestCase):
+    def test_lockfiles_do_not_cross_projects(self):
+        out = scan_dir({
+            "package.json": '{"dependencies":{"react":"1"}}',
+            "package-lock.json": '{"packages":{}}',
+            "api/package.json": '{"dependencies":{"vue":"1"}}',
+            "api/package-lock.json": '{"packages":{"node_modules/react":{}}}',
+            "tools/package.json": '{}',
+        })
+        missing = [Path(f["file"]).parent.name for f in out if f["rule"] == "dep-not-in-lockfile"]
+        self.assertEqual(len(missing), 2)
+        self.assertIn("api", missing)
+        self.assertIn("lockfile-unverified", rules(out))
+
+    def test_workspace_dependencies_use_their_own_importer(self):
+        out = scan_dir({
+            "package.json": '{"workspaces":["apps/*"]}',
+            "apps/a/package.json": '{"dependencies":{"react":"1","vue":"1"}}',
+            "package-lock.json": json.dumps({"packages": {
+                "": {}, "apps/a": {"dependencies": {"vue": "1"}},
+                "apps/b": {"dependencies": {"react": "1"}}, "node_modules/react": {}, "node_modules/vue": {},
+            }}),
+        })
+        mismatch = [f for f in out if f["rule"] == "dep-not-in-lockfile"]
+        self.assertEqual(len(mismatch), 1)
+        self.assertIn("'react'", mismatch[0]["message"])
+        self.assertNotIn("lockfile-missing", rules(out))
+
+    def test_unverified_lockfiles_are_explicit(self):
+        for files in ({"package-lock.json": "invalid"}, {"yarn.lock": "", "pnpm-lock.yaml": ""},
+                      {"package-lock.json": "[]"}, {"package-lock.json": '{"packages":null}'}):
+            with self.subTest(files=files):
+                out = scan_dir({"package.json": '{"dependencies":{"a":"1"}}', **files})
+                self.assertIn("lockfile-unverified", rules(out))
+                self.assertNotIn("dep-not-in-lockfile", rules(out))
+
+    def test_child_lockfile_does_not_cover_parent(self):
+        out = scan_dir({"package.json": "{}", "app/package-lock.json": "{}"})
+        self.assertIn("lockfile-missing", rules(out))
+
     def test_ssrf_sink_and_weak_hashing(self):
         out = scan_dir({"src/a.py": "import requests, hashlib\nrequests.get(f'https://x/{url}')\nh = hashlib.md5(password.encode()).hexdigest()"})
         found = rules(out)

@@ -118,6 +118,11 @@ SARIF paths are relative to the Git root, or to the selected folder outside Git.
 Separate roots produce separate runs. Project and history signals have no source
 location; file-level signals omit the line. GitHub may not display unlocated results.
 
+Each `package.json` uses the nearest JS lockfile inside the scan. npm workspace
+entries are compared by package path. For adjacent Yarn and pnpm locks, the scan
+only looks for dependency names. Shared Yarn/pnpm layouts and ambiguous lockfiles
+produce `lockfile-unverified`. This check does not verify versions or integrity.
+
 **GitHub Action** - add `.github/workflows/shipcheck.yml`:
 
 ```yaml

@@ -110,6 +110,79 @@ def _is_link(entry):
     )
 
 
+def _dependency_names(manifest):
+    if not isinstance(manifest, dict):
+        raise ValueError("manifesto inválido")
+    names = set()
+    for field in ("dependencies", "devDependencies"):
+        group = manifest.get(field, {})
+        if not isinstance(group, dict):
+            raise ValueError(f"{field} inválido")
+        names.update(group)
+    return names
+
+
+def _locked_names(lock, content, manifest, declared):
+    if lock.name != "package-lock.json":
+        if lock.parent != manifest.parent or not content.strip():
+            raise ValueError("lockfile compartilhado ou vazio")
+        # Yarn and pnpm: name presence only, not version or importer resolution.
+        return {dep for dep in declared if re.search(
+            r"(?<![\w.@/-])" + re.escape(dep) + r"(?![\w./-])", content)}
+    if not isinstance(content, dict):
+        raise ValueError("package-lock inválido")
+    packages = content.get("packages")
+    if isinstance(packages, dict):
+        key = manifest.parent.relative_to(lock.parent).as_posix() if manifest.parent != lock.parent else ""
+        if key in packages:
+            return _dependency_names(packages[key])
+        if not key:
+            return {dep for dep in declared if f"node_modules/{dep}" in packages}
+    elif "packages" not in content and lock.parent == manifest.parent and isinstance(content.get("dependencies"), dict):
+        return set(content["dependencies"])
+    raise ValueError("formato ou workspace não identificado")
+
+
+def _js_findings(files):
+    locks = {}
+    cache = {}
+    for path in files:
+        if path.name in ("package-lock.json", "yarn.lock", "pnpm-lock.yaml"):
+            locks.setdefault(path.parent, []).append(path)
+    for path in files:
+        if path.name != "package.json":
+            continue
+        base = {"file": str(path), "line": 0, "category": "deps", "severity": "warn"}
+        try:
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            declared = _dependency_names(manifest)
+            scripts = manifest.get("scripts", {})
+            if not isinstance(scripts, dict):
+                raise ValueError("scripts inválidos")
+            risky = [k for k in ("preinstall", "postinstall") if k in scripts]
+            if risky:
+                yield {**base, "rule": "install-scripts", "severity": "info",
+                       "message": f"Scripts de install ({', '.join(risky)}): revise antes de executar."}
+            candidates = next((locks[p] for p in path.parents if p in locks), [])
+            if not candidates:
+                yield {**base, "rule": "lockfile-missing", "message": "Nenhum lockfile JS encontrado para este manifesto."}
+                continue
+            if len(candidates) != 1:
+                raise ValueError("múltiplos lockfiles na mesma pasta")
+            lock = candidates[0]
+            if lock not in cache:
+                raw = lock.read_text(encoding="utf-8")
+                cache[lock] = json.loads(raw) if lock.name == "package-lock.json" else raw
+            locked = _locked_names(lock, cache[lock], path, declared)
+        except ValueError as exc:
+            yield {**base, "rule": "lockfile-unverified", "category": "coverage", "severity": "info",
+                   "message": f"Comparação de dependências não verificada: {exc}."}
+            continue
+        for dep in sorted(declared - locked):
+            yield {**base, "rule": "dep-not-in-lockfile",
+                   "message": f"Dependência '{dep}' ausente do lockfile aplicável: confira o nome e atualize o lockfile."}
+
+
 def scan(root: Path, include_fixtures: bool = False):
     findings, env_refs = [], {}
     files = list(iter_files(root, include_fixtures))
@@ -180,43 +253,12 @@ def scan(root: Path, include_fixtures: bool = False):
             findings.append({"file": str(root), "line": 0, "category": "deploy", "rule": "env-example-missing",
                              "severity": "warn",
                              "message": f"O código lê {len(env_refs)} env vars e não há .env.example: {', '.join(sorted(env_refs)[:8])}…"})
-    js_manifest_without_lock = "package.json" in names and not names.intersection(
-        {"package-lock.json", "yarn.lock", "pnpm-lock.yaml"}
-    )
-    if js_manifest_without_lock or (
-        names & {"pyproject.toml", "requirements.txt", "pom.xml", "Gemfile", "go.mod"} and not has_lockfile
-    ):
+    if names & {"pyproject.toml", "requirements.txt", "pom.xml", "Gemfile", "go.mod"} and not has_lockfile:
         findings.append({"file": str(root), "line": 0, "category": "deps", "rule": "lockfile-missing",
                          "severity": "warn",
                          "message": "Manifesto de dependências sem lockfile: build não reproduzível (fresh-clone pode divergir)."})
 
-    # anti-slopsquatting: dependência declarada que NÃO está no lockfile (nome alucinado commonly)
-    js_lockfiles = [f for f in files if f.name in ("package-lock.json", "yarn.lock", "pnpm-lock.yaml")]
-    if js_lockfiles:
-        lock_text = ""
-        for f in js_lockfiles:
-            try:
-                lock_text += f.read_text(encoding="utf-8", errors="replace")
-            except OSError as exc:
-                raise OSError(f"could not read lockfile {f}: {exc}") from exc
-        for f in files:
-            if f.name == "package.json" and f.parent == root:
-                try:
-                    manifest = json.loads(f.read_text(encoding="utf-8", errors="replace"))
-                except (OSError, ValueError):
-                    continue
-                declared = set(manifest.get("dependencies", {})) | set(manifest.get("devDependencies", {}))
-                for dep in sorted(declared):
-                    if not re.search(r"(?<![\w.@-])" + re.escape(dep) + r"(?![\w.@/-])", lock_text):
-                        findings.append({"file": str(f), "line": 0, "category": "deps", "rule": "dep-not-in-lockfile",
-                                         "severity": "warn",
-                                         "message": f"Dependência '{dep}' declarada mas ausente do lockfile: verifique se o pacote existe (risco de slopsquatting) e rode o install que atualiza o lock."})
-                scripts = manifest.get("scripts", {})
-                risky = [k for k in ("preinstall", "postinstall") if k in scripts]
-                if risky:
-                    findings.append({"file": str(f), "line": 0, "category": "deps", "rule": "install-scripts",
-                                     "severity": "info",
-                                     "message": f"Scripts de install ({', '.join(risky)}): revise o que executam antes de confiar no pacote."})
+    findings.extend(_js_findings(files))
     findings.sort(key=lambda x: (x["file"], x["line"], x["rule"]))
     return findings
 

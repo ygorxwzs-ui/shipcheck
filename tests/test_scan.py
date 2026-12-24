@@ -394,14 +394,15 @@ class TestScanV5(unittest.TestCase):
             run = lambda *a: sp.run(a, cwd=d, capture_output=True, text=True, check=True)
             run("git", "init", "-q")
             run("git", "config", "user.email", "t@t.t"); run("git", "config", "user.name", "t")
-            Path(d, "cfg.py").write_text("admin_password = 'supersecret123'\n", encoding="utf-8")
+            Path(d, "cfg.py").write_text("admin_password = 'supersecret123'\neval(user_input)\n"
+                                         "role = 'service_role'\n", encoding="utf-8")
             run("git", "add", "-A"); run("git", "commit", "-qm", "one")
             Path(d, "cfg.py").unlink()
             run("git", "add", "-A"); run("git", "commit", "-qm", "two")
             r = sp.run([sys.executable, str(SCRIPT), d, "--git-history", "--json"],
                        capture_output=True, text=True)
             found = {f["rule"] for f in json.loads(r.stdout)}
-            self.assertIn("hardcoded-password", found)
+            self.assertEqual(found, {"hardcoded-password"})
 
     def test_git_history_failure_is_not_clean(self):
         from scripts import scan

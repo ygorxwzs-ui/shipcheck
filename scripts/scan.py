@@ -232,7 +232,8 @@ def scan_git_history(root: Path):
     if out.returncode != 0:
         raise OSError("git history scan failed; verify the target is a Git repository with commits")
     findings, seen = [], set()
-    secret_rules = [(r, rx) for (_c, r, sev, rx, _m) in RULES if sev == "crit"]
+    credential_rules = {"stripe-live-key", "aws-key", "github-token", "private-key", "hardcoded-password"}
+    secret_rules = [(r, rx) for _, r, _, rx, _ in RULES if r in credential_rules]
     for line in out.stdout.splitlines():
         if not line.startswith("+") or line.startswith("+++"):
             continue
@@ -241,7 +242,7 @@ def scan_git_history(root: Path):
                 seen.add(rule)
                 findings.append({"file": "git-history", "line": 0, "category": "segredo", "rule": rule,
                                  "severity": "crit",
-                                 "message": f"Padrão '{rule}' apareceu num diff do histórico git: rotacione o segredo — apagar o arquivo não revoga o vazamento."})
+                                  "message": f"Padrão '{rule}' no histórico git: confirme se a credencial é real e, se for, rotacione-a."})
     return findings
 
 

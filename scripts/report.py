@@ -11,9 +11,16 @@ Exit: 0 se nenhum crit, 1 se houver crit (no-ship pelo estático).
 import json
 import sys
 from collections import Counter
+from pathlib import Path
+
+if __package__:
+    from .findings import validate_findings
+else:
+    from findings import validate_findings
 
 
 def render(findings):
+    validate_findings(findings)
     crits = [f for f in findings if f["severity"] == "crit"]
     verdict = "NO-SHIP (sinais críticos a confirmar)" if crits else "AGUARDANDO VERIFICAÇÕES"
     lines = [
@@ -46,12 +53,10 @@ def render(findings):
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     try:
-        src = sys.stdin.read() if not argv or argv[0] == "-" else open(argv[0], encoding="utf-8").read()
+        src = sys.stdin.read() if not argv or argv[0] == "-" else Path(argv[0]).read_text(encoding="utf-8")
         findings = json.loads(src)
-        if not isinstance(findings, list) or not all(isinstance(f, dict) for f in findings):
-            raise ValueError("findings must be a list of objects")
         report, has_crit = render(findings)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError) as exc:
         print(f"shipcheck: cannot read findings: {exc}", file=sys.stderr)
         return 2
     print(report)

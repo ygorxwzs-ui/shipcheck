@@ -114,6 +114,9 @@ If any scan target does not exist, the CLI exits with code 2 instead of reportin
 Select a real path as the target. Links outside the selected tree stop the scan;
 internal directory links are not traversed. Scan a stable checkout, since files can
 change between enumeration and reading.
+SARIF paths are relative to the Git root, or to the selected folder outside Git.
+Separate roots produce separate runs. Project and history signals have no source
+location; file-level signals omit the line. GitHub may not display unlocated results.
 
 **GitHub Action** - add `.github/workflows/shipcheck.yml`:
 

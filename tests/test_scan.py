@@ -275,6 +275,30 @@ class TestProbes(unittest.TestCase):
 
 
 class TestV14(unittest.TestCase):
+    def test_sarif_locations_are_relative_encoded_and_honest(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / ".git").mkdir()
+            src = root / "src"
+            src.mkdir()
+            (src / "a #%.ts").write_text("\nconst k='sk_live_abcdefgh12345678';", encoding="utf-8")
+            (src / ".env").touch()
+            result = subprocess.run([sys.executable, str(SCRIPT), str(src), "--sarif"],
+                                    capture_output=True, text=True, check=True)
+            self.assertNotIn(root.name, result.stdout)
+            locations = {r["ruleId"]: r["locations"][0]["physicalLocation"]
+                         for r in json.loads(result.stdout)["runs"][0]["results"]}
+            self.assertEqual(locations["stripe-live-key"]["artifactLocation"]["uri"], "src/a%20%23%25.ts")
+            self.assertEqual(locations["stripe-live-key"]["region"]["startLine"], 2)
+            self.assertEqual(locations["env-committed"], {"artifactLocation": {"uri": "src/.env"}})
+
+    def test_sarif_history_does_not_invent_a_file(self):
+        from scripts import scan
+        finding = {"file": "git-history", "line": 0, "severity": "crit",
+                   "category": "segredo", "rule": "private-key", "message": "history"}
+        result = scan.to_sarif([finding])["runs"][0]["results"][0]
+        self.assertNotIn("locations", result)
+
     def test_live_strict_reports_partial_coverage_without_losing_findings(self):
         from scripts import live_check as live
         from unittest.mock import MagicMock

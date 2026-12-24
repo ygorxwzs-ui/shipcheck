@@ -17,6 +17,7 @@ import re
 import stat
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 SKIP_DIRS = {"node_modules", ".git", "dist", "build", "target", "__pycache__", ".next"}
 CODE_EXTS = {".ts", ".tsx", ".js", ".jsx", ".py", ".java", ".php", ".rb", ".go", ".cs", ".vue", ".svelte", ".html"}
@@ -248,7 +249,12 @@ def scan_git_history(root: Path):
     return findings
 
 
-def to_sarif(findings):
+def _sarif_root(target):
+    directory = (target if target.is_dir() else target.parent).resolve()
+    return next((p for p in (directory, *directory.parents) if (p / ".git").exists()), directory)
+
+
+def to_sarif(findings, root=None):
     rules, seen = [], {}
     for f in findings:
         if f["rule"] not in seen:
@@ -257,13 +263,20 @@ def to_sarif(findings):
                           "shortDescription": {"text": f"{f['category']}/{f['rule']}"},
                           "fullDescription": {"text": f["message"]}})
     level = {"crit": "error", "warn": "warning", "info": "note"}
-    results = [{
-        "ruleId": f["rule"], "level": level.get(f["severity"], "warning"),
-        "message": {"text": f["message"]},
-        "locations": [{"physicalLocation": {
-            "artifactLocation": {"uri": f["file"].replace("\\", "/")},
-            "region": {"startLine": max(1, f["line"])}}}],
-    } for f in findings]
+    results = []
+    root = root or Path.cwd()
+    for f in findings:
+        result = {"ruleId": f["rule"], "level": level[f["severity"]], "message": {"text": f["message"]}}
+        results.append(result)
+        if f["file"] == "git-history":
+            continue
+        path = Path(f["file"]).resolve()
+        if path == root or path.is_dir() or not path.is_relative_to(root):
+            continue
+        location = {"artifactLocation": {"uri": quote(path.relative_to(root).as_posix())}}
+        if f["line"] > 0:
+            location["region"] = {"startLine": f["line"]}
+        result["locations"] = [{"physicalLocation": location}]
     return {"$schema": "https://json.schemastore.org/sarif-2.1.0.json", "version": "2.1.0",
             "runs": [{"tool": {"driver": {"name": "shipcheck-scan", "rules": rules}}, "results": results}]}
 
@@ -287,7 +300,9 @@ def main(argv=None):
             ap.error(f"path does not exist: {target}")
 
     findings = []
+    sarif_groups = {}
     for t in a.targets:
+        start = len(findings)
         try:
             findings += scan(Path(t), include_fixtures=a.include_fixtures)
         except OSError as exc:
@@ -300,9 +315,14 @@ def main(argv=None):
                 print(f"shipcheck: {exc}", file=sys.stderr)
                 return 2
             print("shipcheck: git history scan is limited to 300 commits available locally", file=sys.stderr)
+        if a.sarif:
+            sarif_groups.setdefault(_sarif_root(Path(t)), []).extend(findings[start:])
 
     if a.sarif:
-        print(json.dumps(to_sarif(findings), ensure_ascii=False, indent=2))
+        reports = [to_sarif(group, root) for root, group in sarif_groups.items()]
+        report = reports[0]
+        report["runs"] = [item["runs"][0] for item in reports]
+        print(json.dumps(report, ensure_ascii=False, indent=2))
     elif a.json:
         print(json.dumps(findings, ensure_ascii=False, indent=2))
     else:

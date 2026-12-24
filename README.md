@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/banner.png" alt="ShipCheck — Ship it only if it is safe to ship. By Ygor Barbosa" width="100%">
+<img src="assets/banner.png" alt="ShipCheck by Ygor Barbosa. A scanner reveals code inside a cargo container. Ship it only if it is safe to ship." width="100%">
 
 [![GitHub stars](https://img.shields.io/github/stars/ygorxwzs-ui/shipcheck?style=flat&color=f59e0b)](https://github.com/ygorxwzs-ui/shipcheck/stargazers)
 [![GitHub forks](https://img.shields.io/github/forks/ygorxwzs-ui/shipcheck?style=flat&color=6366f1)](https://github.com/ygorxwzs-ui/shipcheck/forks)

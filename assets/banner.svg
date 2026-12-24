@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1560" height="600" viewBox="0 0 1560 600" role="img" aria-labelledby="title desc">
+  <title id="title">ShipCheck by Ygor Barbosa</title>
+  <desc id="desc">An inspection beam reveals code inside a red shipping container marked with a check.</desc>
+  <defs>
+    <pattern id="shade" width="7" height="7" patternUnits="userSpaceOnUse">
+      <path d="M-1 1 1-1M0 7 7 0M6 8 8 6" fill="none" stroke="#0e0e10" stroke-width="2.4"/>
+    </pattern>
+    <pattern id="dots" width="7" height="7" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.4" fill="#ff3449"/>
+    </pattern>
+    <pattern id="ribs" width="32" height="240" patternUnits="userSpaceOnUse">
+      <path d="M4 15H23L28 22V217L23 224H4Z" fill="#a60726"/>
+      <path d="M4 15H23L28 22H10V217L4 224Z" fill="#490d1b"/>
+      <path d="M28 22V217L23 224H4" fill="none" stroke="#ff8990" stroke-width="2"/>
+      <path d="M10 22H17V217H10Z" fill="url(#shade)"/>
+    </pattern>
+    <pattern id="roof" width="32" height="192" patternUnits="userSpaceOnUse">
+      <path d="M4 11H24L28 17V173L23 180H4Z" fill="#ff6971"/>
+      <path d="M4 11V180H23L27 174H10V14Z" fill="#7c0a24"/>
+      <path d="M11 14H25" stroke="#fff0d9" stroke-width="2"/>
+    </pattern>
+    <g id="rod" stroke="#170e14" stroke-width="3">
+      <path d="M-5 8H5V232H-5Z" fill="#ff5361"/>
+      <path d="M-2 12V228" stroke="#ffcfb9" stroke-width="2"/>
+      <path d="M-8 15H8V27H-8ZM-8 74H8V83H-8ZM-8 202H8V213H-8Z" fill="#f32a44"/>
+      <path d="M-5 151H22V160H-5Z" fill="#f7dec9"/>
+    </g>
+    <g id="corner">
+      <rect width="18" height="15" fill="#ff6471" stroke="#160f17" stroke-width="2"/>
+      <rect x="4" y="4" width="10" height="6" rx="3" fill="#100f12"/>
+    </g>
+    <path id="cross" d="M-10 0H10M0-10V10" stroke="#ff354d" stroke-width="2"/>
+    <path id="h" d="M0 0H21V38L31 28H52L65 41V112H44V48H28L21 55V112H0Z"/>
+  </defs>
+  <rect width="1560" height="600" fill="#0e0e10"/>
+  <g fill="#f7f1e5" font-family="Consolas, monospace" font-size="23">
+    <path d="M74 68H136L118 97H56Z" fill="#ff314a"/>
+    <path d="M81 68 63 97M98 68 80 97M115 68 97 97" stroke="#0e0e10" stroke-width="6"/>
+    <text x="152" y="91" letter-spacing="2">YGOR BARBOSA</text>
+    <text x="64" y="400" font-family="Arial, sans-serif" font-size="37" font-weight="bold" letter-spacing="-.9">Ship it only if it is safe to ship.</text>
+    <text x="68" y="525" letter-spacing="1">CLI<tspan fill="#ff354d"> / </tspan>MCP<tspan fill="#ff354d"> / </tspan>GITHUB ACTION<tspan fill="#ff354d"> / </tspan>AGENT SKILL</text>
+  </g>
+  <!-- Stencil lettering drawn on a 112-unit cap height. -->
+  <g transform="translate(72 191) skewX(-5) scale(1.13)" fill="#f7f1e5">
+    <path d="M16 0H57L72 15V35H50V20H22V44H56L72 60V96L56 112H15L0 97V77H22V92H50V65H16L0 49V16Z"/>
+    <use xlink:href="#h" x="81"/>
+    <path d="M156 0H177V20H156ZM156 28H177V112H156Z"/>
+    <path fill-rule="evenodd" d="M187 28H208V37L217 28H239L252 41V99L239 112H218L208 102V137H187ZM208 55V85L215 92H231V48H215Z"/>
+    <path d="M278 0H318L334 16V41H312V20H284V92H312V70H334V96L318 112H278L262 96V16Z"/>
+    <use xlink:href="#h" x="343"/>
+    <path fill-rule="evenodd" d="M431 28H469L482 41V77H439V94H461V86H482V99L469 112H431L418 99V41ZM439 46V61H461V46Z"/>
+    <path d="M504 28H542L555 41V60H534V47H512V93H534V80H555V99L542 112H504L491 99V41Z"/>
+    <path d="M564 0H585V61L607 28H631L603 68L632 112H607L585 77V112H564Z"/>
+    <path d="M640 91H661V112H640Z" fill="#ff314a"/>
+  </g>
+  <path d="M779 433 1003 336 1515 439 1285 583Z" fill="url(#dots)" opacity=".58"/>
+  <path d="M847 395 1040 303 1481 431 1289 554Z" fill="#060609"/>
+  <!-- The long wall, roof and doors share the same three projected axes. -->
+  <g transform="matrix(1 .3 1 -.5 862 161)">
+    <rect width="432" height="192" fill="#ff3047"/>
+    <rect x="160" width="272" height="192" fill="url(#roof)"/>
+    <path d="M0 0V192H160V0Z" fill="#220f16"/>
+    <path d="M0 0V192H432V0ZM32 0V192M64 0V192M96 0V192M128 0V192M0 48H160M0 96H160M0 144H160" stroke="#ff5663" fill="none" stroke-width="2"/>
+  </g>
+  <g transform="matrix(1 .3 0 1 862 161)">
+    <rect width="432" height="240" fill="#f62442"/>
+    <rect x="160" width="264" height="240" fill="url(#ribs)"/>
+    <rect width="160" height="240" fill="#170f15"/>
+    <path d="M8 8H160M8 232H160M8 8V232M0 0H432V240H0Z" stroke="#ff4055" fill="none" stroke-width="3"/>
+    <path d="M16 16H154V224H16ZM16 59H154M16 181H154M48 16V224M80 16V224M112 16V224" fill="none" stroke="#822035" stroke-width="1.4"/>
+    <g stroke="#fa3b50" stroke-width="5">
+      <path d="M27 33H65M72 33H96M32 44H74M81 44H130M32 55H53M59 55H105M27 66H47M55 66H74M27 175H69M77 175H105M36 186H91M98 186H139M36 197H59M67 197H114M27 208H72"/>
+    </g>
+    <path d="M59 98 30 122 59 146M94 85 71 159M106 98 135 122 106 146" stroke="#fff1de" stroke-width="11" fill="none"/>
+    <circle cx="292" cy="119" r="77" fill="#101013" stroke="#0e0e10" stroke-width="6"/>
+    <circle cx="292" cy="119" r="71" fill="none" stroke="#fff1de" stroke-width="6"/>
+    <path d="M246 120 278 152 353 66" fill="none" stroke="#101013" stroke-width="31"/>
+    <path d="M246 120 278 152 353 66" fill="none" stroke="#fff1de" stroke-width="17"/>
+    <path d="M370 180H410V213H370Z" fill="#ffe5cf"/>
+    <path d="M374 185H405M374 191H397M374 207H405" stroke="#161119" stroke-width="3"/>
+    <use xlink:href="#corner"/><use xlink:href="#corner" y="225"/>
+    <use xlink:href="#corner" x="414"/><use xlink:href="#corner" x="414" y="225"/>
+  </g>
+  <g transform="matrix(1 -.5 0 1 1294 290.6)">
+    <rect width="192" height="240" fill="#ac0c2a" stroke="#ff4258" stroke-width="3"/>
+    <path d="M8 10H184V230H8ZM96 10V230M8 58H184M8 118H184M8 177H184" fill="url(#shade)" stroke="#2a0b17" stroke-width="6"/>
+    <path d="M95 10V230M9 8H184M9 228H184" stroke="#fd5562" stroke-width="3"/>
+    <use xlink:href="#rod" x="25"/><use xlink:href="#rod" x="68"/>
+    <use xlink:href="#rod" transform="translate(124 0) scale(-1 1)"/>
+    <use xlink:href="#rod" transform="translate(167 0) scale(-1 1)"/>
+    <use xlink:href="#corner" x="174"/><use xlink:href="#corner" x="174" y="225"/>
+  </g>
+  <path d="M1009 177 1248 57V123L1214 113 1022 209V449L1066 462 1009 491Z" fill="#ff314a" fill-opacity=".18"/>
+  <path d="M1066 462 1009 491V177L1248 57V123" stroke="#ff314a" fill="none" stroke-width="3"/>
+  <path d="M1022 449V209L1214 113" stroke="#ff1d3d" stroke-width="15" fill="none"/>
+  <path d="M1022 449V209L1214 113" stroke="#fff1de" stroke-width="5" fill="none"/>
+  <path d="M760 580 1022 449M1214 113 1440 0" stroke="#ff314a" stroke-width="2"/>
+  <use xlink:href="#cross" x="862" y="81"/><use xlink:href="#cross" x="1486" y="81"/>
+  <use xlink:href="#cross" x="1486" y="520"/>
+</svg>

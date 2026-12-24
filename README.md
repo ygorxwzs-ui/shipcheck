@@ -6,7 +6,6 @@
 [![GitHub forks](https://img.shields.io/github/forks/ygorxwzs-ui/shipcheck?style=flat&color=6366f1)](https://github.com/ygorxwzs-ui/shipcheck/forks)
 [![Last commit](https://img.shields.io/github/last-commit/ygorxwzs-ui/shipcheck?style=flat&color=10b981)](https://github.com/ygorxwzs-ui/shipcheck/commits/main/)
 [![Open issues](https://img.shields.io/github/issues/ygorxwzs-ui/shipcheck?style=flat&color=0ea5e9)](https://github.com/ygorxwzs-ui/shipcheck/issues)
-[![tests: run locally](https://img.shields.io/badge/tests-run%20locally-blue)](#running-tests)
 ![License MIT](https://img.shields.io/badge/license-MIT-a21336?style=flat)
 ![Agent Skills](https://img.shields.io/badge/Agent%20Skills-open%20standard-111111?style=flat)
 
@@ -226,7 +225,7 @@ Report format: [references/report-template.md](references/report-template.md)
 | [references/sources.md](references/sources.md) | Sources and inspiration (vibe-check, Cloudflare security-audit-skill, vibe-shield, OWASP). |
 | [references/runtime-probes.md](references/runtime-probes.md) | Safe runtime probe recipes (anon DB read, two-account IDOR, forged webhook). |
 | [examples/vulnerable-app](examples/vulnerable-app/README.md) | Deliberately vulnerable sample app + expected findings. |
-| [tests/test_scan.py](tests/test_scan.py) | Scanner + report unit tests (`python -m unittest discover tests`). |
+| [tests/test_scan.py](tests/test_scan.py) | Scanner and report regression tests. |
 | [tests/test_cli.py](tests/test_cli.py) | CLI, summary/Action helper, and MCP server tests. |
 | [SECURITY.md](SECURITY.md) | Trust model: what the scripts do, network behaviour, how to report a flaw. |
 | [docs/security-scan.md](docs/security-scan.md) | SkillSpector triage — why a security scanner flags this repo, group by group. |
@@ -254,26 +253,12 @@ Proposals, not shipped features:
 
 ## Contributing
 
-Issues and PRs welcome — a small, tested, well-explained change beats a big one.
-Run `python -m unittest discover tests` before opening a PR. No CLA, MIT license:
-use it, fork it, improve it.
+Issues and pull requests are welcome. Explain the problem and keep each change focused.
+ShipCheck is MIT-licensed and does not require a CLA.
 
 When contributing a scanner rule, add a positive fixture and a negative or ambiguous fixture
 in `tests/test_scan.py`; assert the rule ID and severity where applicable. Document the rule's
-limits and avoid including real secrets or user data. Keep network tests local and isolated.
-
-### Running tests
-
-From a checkout with Python 3.10 or newer:
-
-```sh
-python -m unittest discover -s tests -v
-```
-
-The badge above is a link to these instructions, not a live pass/fail indicator.
-The GitHub Actions workflow remains available, but may not run while the account has a
-billing restriction. A local test result only describes the checkout and Python version
-on which it was run.
+limits and avoid including real secrets or user data.
 
 ---
 
